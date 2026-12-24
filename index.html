@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>GOzT HORIZON</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="hole"></canvas>
+<canvas id="fx"></canvas>
+
+<div id="intro">
+  <h1>G<i></i>zT</h1>
+  <h2>HORIZON</h2>
+  <p>Beyond this point, only the invited.</p>
+</div>
+
+<button id="core" aria-label="Hold the horizon"></button>
+<p id="hint">hold the horizon · drag to turn it</p>
+
+<form id="gate" class="off" autocomplete="off">
+  <input id="key" type="password" placeholder="speak your key" autocapitalize="off" spellcheck="false" aria-label="Passkey">
+  <button type="submit">ENTER</button>
+</form>
+
+<p id="msg" aria-live="polite"></p>
+
+<section id="inside" class="off">
+  <h3 id="welcome"></h3>
+  <p id="line"></p>
+  <div id="room"><small id="count"></small><h4 id="rname"></h4><p id="rsub"></p></div>
+  <nav><button id="back">↑ BACK</button><button id="next">TRAVEL ↓</button></nav>
+  <button id="leave">← LEAVE</button>
+</section>
+
+<button id="mute">SOUND ON</button>
+<script src="script.js"></script>
+</body>
+</html>
