@@ -32,7 +32,7 @@ const TURN = 1.9, DROP = 6, RC = 15, RP = 7, HY = 36;   // the spiral; the black
 /* ---------- state ---------- */
 let W = innerWidth, H = innerHeight;
 let inside = false, token = null, busy = false, charging = false, hover = false, drag = null;
-let P = 0, T = 0, vel = 0, anchor = 0, dir = 1, lastInput = 0, zoom = -1, zoomK = 0, spinOff = 0, flash = 0, burst = 0;
+let P = 0, T = 0, vel = 0, anchor = 0, dir = 1, lastInput = 0, zoom = -1, zoomK = 0, spinOff = 0, pulse = 0, flash = 0, burst = 0;
 let raining = false, pull = 0, suck = 0, suckGoal = 0, fall = null, quality = laptop ? 1 : .8, autoQ = true;
 const view = { dist: 34, goal: 15, size: 1, sizeGoal: 1, red: 0, yaw: 0, pitch: .16, power: 0, spin: 0 };
 const aim = { yaw: 0, pitch: .16, x: 0, y: 0 };
@@ -307,6 +307,8 @@ void main(){vec2 c=uv-.5, off=c*(dot(c,c)*aberr+aberr*.025);
   for(int i=0;i<14;i++){float k=float(i)/13., an=pull*near*(.55+k*.35), ca=cos(an), sa=sin(an);
    s+=texture(scene,centre+mat2(ca,sa,-sa,ca)*d*(1.-k*pull*.24)).rgb;}
   col=mix(col,s/14.+texture(glow,uv).rgb*amount,min(pull*1.4,1.))*(1.+pull*.25); col*=1.-pull*smoothstep(.2,.75,length(uv-.5))*.7;}
+ float streak=0.; for(int i=-10;i<=10;i++){vec3 g=texture(glow,uv+vec2(float(i)*.022,0.)).rgb; streak+=max(g.r,max(g.g,g.b))*(1.-abs(float(i))/11.);}
+ col+=vec3(.86,.69,.45)*streak*.018;
  col=1.-exp(-col*1.45); col=mix(col,col*col*(3.-2.*col),.28); col*=1.-dot(c,c)*.62;
  col+=(fract(sin(dot(uv*vec2(1187.,961.)+fract(time)*43.,vec2(12.9898,78.233)))*43758.5453)-.5)*.014;
  o=vec4(mix(col,vec3(.97,.93,.85),flash),1.);}`;
@@ -697,7 +699,9 @@ function draw(t, speed) {
     ring(G.ringFat, { model: model(heart, faceEnd, 0, 5.2), tint: GOLD, mirror: 1, alpha: .22 });
     ring(G.ringThin, { model: model(heart, faceEnd + Math.sin(t * .3) * .5, t * .25, 6.6), tint: GOLD, alpha: .8 });
     rooms.forEach((_, i) => {
-      ring(G.ringThin, { model: model([0, -i * DROP - 2.6, 0], 0, Math.PI / 2 + Math.sin(t * .4 + i) * .08, 5.6), tint: GOLD, alpha: .55 });
+      const near = smooth(1 - Math.abs(P - 1 - i));
+      if (station === i + 1 && pulse > 0) ring(G.ringThin, { model: model([0, -i * DROP + 1.5, 0], i * TURN, 0, 4.1 + (1 - pulse * pulse) * 4), tint: GOLD, alpha: pulse * pulse * .5 });
+      ring(G.ringThin, { model: model([0, -i * DROP - 2.6, 0], 0, Math.PI / 2 + Math.sin(t * .4 + i) * .08, 5.6 + near * .3), tint: GOLD, alpha: .4 + near * .45 });
       ring(G.ringThin, { model: model([0, -i * DROP + 1.5, 0], t * .12 + i, 1.2 + t * .08, 4.1), tint: IVORY, alpha: .2 });
     });
   }
@@ -783,6 +787,7 @@ function hud() {
   const i = clamp(Math.round(P - 1), 0, n - 1);
   if (i !== shown) {
     shown = i; const room = rooms[i];
+    if (calm === 1) $("station").animate([{ translate: "0 14px", filter: "blur(8px)" }, { translate: "0 0", filter: "blur(0)" }], { duration: 700, easing: "cubic-bezier(.2,.8,.2,1)" });
     $("count").textContent = String(i + 1).padStart(2, "0") + " / " + String(n).padStart(2, "0");
     $("about").textContent = room.sub;
     [...$("index").children].forEach((li, k) => li.classList.toggle("on", k === i));
@@ -844,7 +849,8 @@ function frame(ms) {
   flash *= Math.exp(-dt * 3); burst *= Math.exp(-dt * 2);
 
   if ((P > .45) !== fell) { fell = P > .45; if (inside) plunge(); }
-  const s = Math.round(P); if (s !== station) { station = s; if (inside && s >= 1) arrive(s); }
+  const s = Math.round(P); if (s !== station) { station = s; if (inside && s >= 1) { arrive(s); pulse = 1; } }
+  pulse = Math.max(0, pulse - dt * .7);
   travelNoise(speed);
   moveCamera(t); draw(t, speed); overlay(t); hud();
   requestAnimationFrame(frame);
@@ -988,7 +994,7 @@ gate.addEventListener("submit", async e => {
   try { [out] = await Promise.all([login(key), wait(1500)]); }
   catch { out = { status: 0, code: "" }; }
   raining = false; keyBox.value = "";
-  if (out.data) return enter(out.name, out.data.access_token, out.data.user);
+  if (out.data) return enter(out.name, out.data.access_token);
   if (out.code === "invalid_credentials") { reject(); if (fails < 3) msg.textContent += " · invalid_credentials"; return; }
   msg.textContent = out.code === "key_format" ? "key must look like name-secretwords"
     : out.status === 429 ? "too many signals. wait a while" : `signal lost · ${out.status} ${out.code}`;
@@ -1019,12 +1025,7 @@ function seal(until) {
 
 /* ---------- welcome ---------- */
 let run = 0, idle;
-async function type(el, text, speed) {
-  const mine = run; el.textContent = "";
-  for (const ch of text) { if (mine !== run) return; el.textContent += ch; await wait(speed); }
-}
-async function enter(name, access, user) {
-  const owner = name === "gozt", first = !owner && !user?.user_metadata?.seen_horizon;
+async function enter(name, access) {
   token = access; fails = 0; const mine = ++run;
   msg.textContent = ""; gate.classList.add("off"); hint.classList.add("off"); core.classList.add("off");
   setRooms(name); view.goal = 7; aim.pitch = .08; portal(); suckGoal = .85;
@@ -1032,22 +1033,14 @@ async function enter(name, access, user) {
   suckGoal = 0; view.goal = 19; aim.pitch = .2; aim.yaw += 1.1;
   P = T = vel = anchor = 0; inside = true; $("lock").classList.remove("off"); activity();
   $("cue").textContent = laptop ? "scroll to fall in" : "swipe up to fall in";
-  $("line").textContent = "";
-  document.body.classList.toggle("owner", owner);
-  if (owner) sparks(W / 2, H * .16, 140, 6, "#e8d2a8");
-  await type($("welcome"), owner ? "Welcome home, GOzT." : `Welcome, ${name[0].toUpperCase() + name.slice(1)}, to the event horizon.`, owner ? 110 : 60);
-  await wait(700); if (mine !== run) return;
-  await type($("line"), owner ? "This horizon is yours. Every room awaits you." : first ? "Time moves differently here." : "Your dock is ready for you.", 55);
-  if (first && mine === run) fetch(SUPABASE_URL + "/auth/v1/user", {
-    method: "PUT", headers: { apikey: SUPABASE_KEY, Authorization: "Bearer " + access, "Content-Type": "application/json" },
-    body: JSON.stringify({ data: { seen_horizon: true } })
-  }).catch(() => {});
+  $("welcome").innerHTML = `<small>Welcome back</small><b>${name === "gozt" ? "GOzT" : name[0].toUpperCase() + name.slice(1)}</b>`;
+  $("welcome").classList.add("show");
 }
 function leave() {
   if (token) fetch(SUPABASE_URL + "/auth/v1/logout?scope=local", { method: "POST",
     headers: { apikey: SUPABASE_KEY, Authorization: "Bearer " + token } }).catch(() => {});
   if (inside) flash = 1;
-  token = null; run++; suckGoal = 0; fall = null; document.body.classList.remove("owner"); busy = false; inside = false; zoom = -1; zoomK = 0; clearTimeout(idle);
+  token = null; run++; suckGoal = 0; fall = null; $("welcome").classList.remove("show"); busy = false; inside = false; zoom = -1; zoomK = 0; clearTimeout(idle);
   P = T = vel = anchor = 0; view.goal = 15; aim.yaw = 0; aim.pitch = .16; keyBox.value = "";
   gate.classList.add("off"); $("lock").classList.add("off"); core.classList.remove("off"); hint.classList.remove("off");
 }

@@ -8,7 +8,6 @@ button,input{font:inherit;color:inherit;background:none;border:0;outline:0;curso
 #intro h1{font-weight:200;font-size:min(15vw,120px);letter-spacing:.06em;display:flex;align-items:center;animation:in 1.6s ease both}
 #intro i{display:inline-block;width:.76em;height:.76em;margin:0 .08em;border-radius:50%;border:.06em solid #d8b57a;border-top-color:#fff;box-shadow:0 0 .35em #a8854f,inset 0 0 .2em #a8854f;animation:turn 3s linear infinite}
 #intro h2{font-weight:400;font-size:min(5vw,32px);letter-spacing:.9em;padding-left:.9em;animation:wide 1.8s ease 1s both}
-#intro p{font-size:10px;letter-spacing:.25em;opacity:0;animation:in 1.2s ease 2.3s forwards;padding:0 20px}
 
 #core{position:fixed;left:50%;top:50%;width:64vmin;height:64vmin;transform:translate(-50%,-50%);border-radius:50%;z-index:3;cursor:grab}
 #core.holding{box-shadow:0 0 60px #d8b57a inset,0 0 60px #d8b57a55;transition:box-shadow 1.2s}
@@ -22,8 +21,12 @@ body.alarm #msg{color:#ff5a4d}
 
 #arrival,#index,#station,#finale,#note{position:fixed;z-index:5;opacity:0;pointer-events:none}
 #arrival{inset:0;display:flex;flex-direction:column;align-items:center;text-align:center;padding:8vh 22px 7vh}
-#welcome{font-size:min(6.6vw,46px);letter-spacing:.06em;min-height:1.6em;text-shadow:0 0 8px #000,0 0 30px #a8854f}
-#line{margin-top:12px;font-size:min(3.6vw,15px);letter-spacing:.2em;min-height:1.6em;text-shadow:0 0 6px #000,0 0 18px #000}
+#welcome{opacity:0;text-shadow:0 0 24px #000}
+#welcome small{display:block;font-size:11px;font-weight:400;letter-spacing:.7em;padding-left:.7em;text-transform:uppercase;color:#d8b57a}
+#welcome small::after{content:"";display:block;width:0;height:1px;margin:18px auto;background:linear-gradient(90deg,transparent,#d8b57a,transparent);transition:width 1.6s cubic-bezier(.2,.8,.2,1) .4s}
+#welcome b{display:block;font-weight:200;font-size:min(11vw,68px);letter-spacing:.12em;padding-left:.12em}
+#welcome.show{animation:reveal 1.8s cubic-bezier(.2,.8,.2,1) forwards}
+#welcome.show small::after{width:min(46vw,240px)}
 #cue{margin-top:auto;font-size:11px;letter-spacing:.55em;text-transform:uppercase;animation:breathe 2.4s ease-in-out infinite;text-shadow:0 0 8px #000}
 #index{left:3.5vw;top:50%;transform:translateY(-50%);list-style:none}
 #index.live li{pointer-events:auto}
@@ -43,9 +46,6 @@ body.alarm #msg{color:#ff5a4d}
 #lock:hover,#mute:hover{opacity:1}
 .off{opacity:0!important;pointer-events:none!important;visibility:hidden}
 #gate.off{translate:0 30px}
-#welcome,#line{text-wrap:balance}
-body.owner #welcome{font-weight:400;font-size:min(8vw,62px);color:#d8b57a}
-body.owner #welcome::after{content:"";display:block;width:min(40vw,260px);height:1px;margin:14px auto 0;background:linear-gradient(90deg,transparent,#d8b57a,transparent)}
 #hint i{font-style:normal}
 @media (max-width:700px){#index{display:none}
 #hint{bottom:calc(7vh + env(safe-area-inset-bottom,0px));font-size:10px;letter-spacing:.24em;line-height:2.2}
@@ -56,3 +56,5 @@ body.owner #welcome::after{content:"";display:block;width:min(40vw,260px);height
 @keyframes turn{to{transform:rotate(360deg)}}
 @keyframes breathe{0%,100%{opacity:.3}50%{opacity:.95}}
 @keyframes push{20%{margin-left:-22px}45%{margin-left:18px}70%{margin-left:-9px}}
+@keyframes reveal{from{opacity:0;translate:0 16px;filter:blur(12px)}to{opacity:1;translate:0 0;filter:none}}
+@media (prefers-reduced-motion:reduce){#welcome.show{animation:none;opacity:1}}
