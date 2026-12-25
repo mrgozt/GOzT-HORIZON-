@@ -4,10 +4,11 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>GOzT HORIZON</title>
-<link rel="stylesheet" href="style.css">
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@200;400;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
-<canvas id="hole"></canvas>
+<canvas id="gl"></canvas>
 <canvas id="fx"></canvas>
 
 <div id="intro">
@@ -23,18 +24,21 @@
   <input id="key" type="password" placeholder="speak your key" autocapitalize="off" spellcheck="false" aria-label="Passkey">
   <button type="submit">ENTER</button>
 </form>
-
 <p id="msg" aria-live="polite"></p>
 
-<section id="inside" class="off">
+<section id="arrival">
   <h3 id="welcome"></h3>
   <p id="line"></p>
-  <div id="room"><small id="count"></small><h4 id="rname"></h4><p id="rsub"></p></div>
-  <nav><button id="back">↑ BACK</button><button id="next">TRAVEL ↓</button></nav>
-  <button id="leave">← LEAVE</button>
+  <p id="cue">scroll to fall in</p>
 </section>
 
+<ul id="index"></ul>
+<div id="station"><b id="count"></b><span id="about"></span></div>
+<h5 id="finale">GOzT<br>HORIZON</h5>
+<p id="note"></p>
+
+<button id="lock" class="off">LOCK</button>
 <button id="mute">SOUND ON</button>
-<script src="script.js"></script>
+<script src="script.js?v=4"></script>
 </body>
 </html>
