@@ -43,7 +43,13 @@ body.alarm #msg{color:#ff5a4d}
 #lock:hover,#mute:hover{opacity:1}
 .off{opacity:0!important;pointer-events:none!important;visibility:hidden}
 #gate.off{translate:0 30px}
-@media (max-width:700px){#index{display:none}}
+#welcome,#line{text-wrap:balance}
+body.owner #welcome{font-weight:400;font-size:min(8vw,62px);color:#d8b57a}
+body.owner #welcome::after{content:"";display:block;width:min(40vw,260px);height:1px;margin:14px auto 0;background:linear-gradient(90deg,transparent,#d8b57a,transparent)}
+#hint i{font-style:normal}
+@media (max-width:700px){#index{display:none}
+#hint{bottom:calc(7vh + env(safe-area-inset-bottom,0px));font-size:10px;letter-spacing:.24em;line-height:2.2}
+#hint span{display:block}#hint i{display:none}}
 @keyframes gone{to{opacity:0;visibility:hidden}}
 @keyframes in{from{opacity:0;filter:blur(14px)}to{opacity:1;filter:none}}
 @keyframes wide{from{opacity:0;letter-spacing:0}to{opacity:1}}

@@ -21,7 +21,7 @@ const GOLD = [.86, .69, .45], IVORY = [.95, .92, .86], ONYX = [.13, .122, .125];
 const ROOMS = [
   { name: "CODE LAB", sub: "scripts and source" },
   { name: "WORKSHOP", sub: "project files" },
-  { name: "FORGE", sub: "3D print files" },
+  { name: "PRINT ROOM", sub: "3D print files" },
   { name: "APP BAY", sub: "apk files" },
   { name: "CARGO", sub: "everything else" },
   { name: "GUEST DOCK", sub: "shared with friends" }
@@ -33,10 +33,11 @@ const TURN = 1.9, DROP = 6, RC = 15, RP = 7, HY = 36;   // the spiral; the black
 let W = innerWidth, H = innerHeight;
 let inside = false, token = null, busy = false, charging = false, hover = false, drag = null;
 let P = 0, T = 0, vel = 0, anchor = 0, dir = 1, lastInput = 0, zoom = -1, zoomK = 0, spinOff = 0, flash = 0, burst = 0;
-let raining = false, quality = laptop ? 1 : .8, autoQ = true;
+let raining = false, pull = 0, suck = 0, suckGoal = 0, fall = null, quality = laptop ? 1 : .8, autoQ = true;
 const view = { dist: 34, goal: 15, size: 1, sizeGoal: 1, red: 0, yaw: 0, pitch: .16, power: 0, spin: 0 };
 const aim = { yaw: 0, pitch: .16, x: 0, y: 0 };
 const mouse = { x: W * .8, y: H * .25, last: -9e9 };
+const calm = matchMedia("(prefers-reduced-motion: reduce)").matches ? .25 : 1;
 const cam = { eye: [0, 2, -15], f: [0, 0, 1], r: [1, 0, 0], u: [0, 1, 0], tan: .4, focal: 1.25, vp: new Float32Array(16) };
 const N = () => rooms.length, END = () => rooms.length + 1;
 const endY = () => -(N() - 1) * DROP - 16;
@@ -73,7 +74,7 @@ const FULL = `out vec2 uv;void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID
 /* sky and black hole in one: the hole is a real place in the world */
 const SPACE = NOISE + `
 in vec2 uv; out vec4 o;
-uniform vec2 res; uniform vec3 eye,F,R,U,hole; uniform float time,focal,red,power,spin;
+uniform vec2 res; uniform vec3 eye,F,R,U,hole; uniform float time,focal,red,power,spin,pull;
 void main(){
  vec2 q=(uv*res-.5*res)/min(res.x,res.y);
  vec3 p=eye-hole, v=normalize(F*focal+q.x*R+q.y*U);
@@ -88,7 +89,7 @@ void main(){
    if(rr<1.){eaten=true;break;}
    if(rr>18.&&dot(p,v)>0.)break;
    float dt=clamp(rr*.085,.05,1.2);
-   v+=-1.5*h2*p/(r2*r2*rr)*dt*bend;
+   v+=-1.5*h2*p/(r2*r2*rr)*dt*bend*(1.+pull*1.3);
    vec3 n=p+v*dt;
    if(p.y*n.y<0.){
     vec3 x=mix(p,n,p.y/(p.y-n.y)); float d=length(x.xz);
@@ -108,21 +109,29 @@ void main(){
  if(!eaten){vec3 d=normalize(v);
   float n=fbm(d*2.4+vec3(time*.012,0.,0.)+fbm(d*4.5)), m=smoothstep(.48,.9,n);
   vec3 sky=vec3(.004,.0042,.0055)+mix(vec3(.05,.036,.022),vec3(.028,.029,.036),noise(d*1.8+4.))*m;
-  col+=(1.-a)*(sky+stars(d,time)+stars(d.zxy*1.7,time)*.35);}
- o=vec4(col,1.);
+  vec3 st=stars(d,time)+stars(d.zxy*1.7,time)*.35;
+  if(pull>.01){vec3 hv=normalize(hole-eye), side=d-hv*dot(d,hv);
+   for(int j=1;j<9;j++){float k=float(j)/8.; st=max(st,stars(normalize(d+side*k*pull*.16),time)*(1.-k*.7)*1.5);}}
+  col+=(1.-a)*(sky+st);}
+ o=vec4(col,eaten?1.:a);
 }`;
+/* copies the sky and gives the disk and shadow a real depth, so nothing behind them shows through */
+const HOLE_COPY = `in vec2 uv; uniform sampler2D tex; uniform vec3 eye,F,R,U,hole; uniform vec2 lens; out vec4 o;
+void main(){vec4 c=texture(tex,uv); o=vec4(c.rgb,1.); gl_FragDepth=1.;
+ if(c.a>.06){vec2 n=(uv*2.-1.)*lens; vec3 v=F+R*n.x+U*n.y; float t=(hole.y-eye.y)/v.y;
+  float far=dot(hole-eye,F)+14.; float z=t>0.?min(t+.8,far):far; if(z>.2) gl_FragDepth=clamp(1.00025-.100025/z,0.,1.);}}`;
 
 const POINTS_V = `
 layout(location=0) in vec4 s;
 uniform mat4 vp; uniform vec3 eye,center,tint,rayD;
-uniform float time,kind,px,size,bright,mirror,floorY,span,face,burst,red,holeY;
+uniform float time,kind,px,size,bright,mirror,floorY,span,face,burst,red,holeY,pull;
 out vec3 vc;
 const float TAU=6.2831853;
 float h1(float n){return fract(sin(n*91.7)*43758.5453);}
 void main(){
  vec3 p=vec3(0.), col=tint; float a=1.;
  if(kind<.5){                                   // dust spiralling into the black hole
-  float r=3.+pow(s.x,1.7)*10., an=floor(s.y*3.)*TAU/3.+log(r)*3.+(s.z-.5)*1.3-time*5./pow(r,1.25);
+  float r=3.+pow(s.x,1.7)*10., an=floor(s.y*3.)*TAU/3.+log(r)*3.+(s.z-.5)*1.3-time*5./pow(r,1.25)+pull*9./r;
   p=vec3(cos(an)*r,(s.w-.5)*.12*r*(.3+abs(s.z-.5)*2.),sin(an)*r)*(1.+burst*(.2+s.y*.7));
   col=mix(mix(vec3(.85,.6,.32),vec3(1.,.93,.82),smoothstep(9.,3.,r)),vec3(1.,.05,.02),red);
   a=.25+.75*smoothstep(13.,6.,r);
@@ -160,10 +169,11 @@ void main(){
 const POINTS_F = `in vec3 vc; out vec4 o; void main(){float d=length(gl_PointCoord-.5); float a=smoothstep(.5,.05,d); o=vec4(vc*a,1.);}`;
 
 const WARP_V = `
-layout(location=0) in vec4 s; uniform mat4 vp; uniform vec3 eye,F,R,U; uniform float time,warp; out vec3 vc;
+layout(location=0) in vec4 s; uniform mat4 vp; uniform vec3 eye,F,R,U; uniform float time,warp,pull; uniform vec3 hole; out vec3 vc;
 void main(){
  float a=s.x*6.2831853, r=.25+s.y*s.y*4.5, z=fract(s.z-time*(.5+s.w*.6)), end=float(gl_VertexID&1);
  vec3 p=eye+F*(.6+z*14.+end*warp*2.5)+(R*cos(a)+U*sin(a))*r;
+ p+=normalize(hole-p)*end*pull*3.;
  gl_Position=vp*vec4(p,1.);
  vc=mix(vec3(.86,.69,.45),vec3(.95,.93,.9),s.w)*warp*(1.-z)*(1.-end*.85)*1.3;
 }`;
@@ -290,9 +300,13 @@ void main(){vec3 c=(texture(tex,uv+texel*vec2(-1,-1)).rgb+texture(tex,uv+texel*v
 const UP = `in vec2 uv; uniform sampler2D tex; uniform vec2 texel; out vec4 o;
 void main(){vec3 c=vec3(0.); for(int x=-1;x<=1;x++) for(int y=-1;y<=1;y++)
  c+=texture(tex,uv+texel*vec2(x,y)).rgb*float((2-abs(x))*(2-abs(y))); o=vec4(c/16.*.85,1.);}`;
-const COMPOSE = `in vec2 uv; uniform sampler2D scene,glow; uniform float aberr,flash,time,amount; out vec4 o;
+const COMPOSE = `in vec2 uv; uniform sampler2D scene,glow; uniform float aberr,flash,time,amount,pull; uniform vec2 centre; out vec4 o;
 void main(){vec2 c=uv-.5, off=c*(dot(c,c)*aberr+aberr*.025);
  vec3 col=vec3(texture(scene,uv-off).r,texture(scene,uv).g,texture(scene,uv+off).b)+texture(glow,uv).rgb*amount;
+ if(pull>.001){vec2 d=uv-centre; float near=exp(-length(d)*2.6); vec3 s=vec3(0.);
+  for(int i=0;i<14;i++){float k=float(i)/13., an=pull*near*(.55+k*.35), ca=cos(an), sa=sin(an);
+   s+=texture(scene,centre+mat2(ca,sa,-sa,ca)*d*(1.-k*pull*.24)).rgb;}
+  col=mix(col,s/14.+texture(glow,uv).rgb*amount,min(pull*1.4,1.))*(1.+pull*.25); col*=1.-pull*smoothstep(.2,.75,length(uv-.5))*.7;}
  col=1.-exp(-col*1.45); col=mix(col,col*col*(3.-2.*col),.28); col*=1.-dot(c,c)*.62;
  col+=(fract(sin(dot(uv*vec2(1187.,961.)+fract(time)*43.,vec2(12.9898,78.233)))*43758.5453)-.5)*.014;
  o=vec4(mix(col,vec3(.97,.93,.85),flash),1.);}`;
@@ -426,7 +440,7 @@ function build() {
   G.warp = program(WARP_V, FLAT_F); G.block = program(BLOCK_V, BLOCK_F); G.torus = program(TORUS_V, TORUS_F);
   G.metal = program(METAL_V, METAL_F);
   G.panel = program(PANEL_V, PANEL_F); G.copy = program(FULL, COPY); G.down = program(FULL, DOWN);
-  G.up = program(FULL, UP); G.compose = program(FULL, COMPOSE);
+  G.up = program(FULL, UP); G.holeCopy = program(FULL, HOLE_COPY); G.compose = program(FULL, COMPOSE);
   empty = gl.createVertexArray();
   const COUNT = laptop ? 46000 : 20000, seeds = new Float32Array(COUNT * 4).map(Math.random);
   G.count = COUNT; G.seeds = vao([{ data: seeds, stride: 4, attrs: [[0, 4, 0]] }]);
@@ -512,6 +526,11 @@ function spline(keys, k) {                         // smooth curve through [time
     return (2 * s3 - 3 * s2 + 1) * v + (s3 - 2 * s2 + s) * h * slope(i) + (3 * s2 - 2 * s3) * b[j + 1] + (s3 - s2) * h * slope(i + 1);
   });
 }
+function holeOnScreen() {
+  const d = sub([0, HY, 0], cam.eye), z = dot(d, cam.f), k = smooth((z / (Math.hypot(...d) || 1) - .2) * 2);
+  if (k <= 0) return [.5, .5];
+  return [mix(.5, clamp(.5 + .5 * dot(d, cam.r) / z / (cam.tan * W / H)), k), mix(.5, clamp(.5 + .5 * dot(d, cam.u) / z / cam.tan), k)];
+}
 function moveCamera(t) {
   let eye, look, roll = 0;
   if (P < 1) {                                    // one unbroken flight: past the black hole, down to the first room
@@ -521,7 +540,8 @@ function moveCamera(t) {
       [.36, a0 + (end - a0) * .3, 5, HY + 1.3, HY - .4, .25],
       [.64, a0 + (end - a0) * .6, 4.6, HY - 6, HY - 20, .5],
       [1, end + spinOff, RC, .6, 0, 0]], k);
-    eye = [Math.sin(a) * rad, y, Math.cos(a) * rad]; look = [0, ly, 0]; roll = lean; cam.focal = mix(1.25 * view.size, 1.25, smooth(k));
+    eye = [Math.sin(a) * rad, y, Math.cos(a) * rad]; look = [0, ly, 0]; roll = lean; cam.focal = mix(1.25 * view.size, 1.25, smooth(k)) * (1 - pull * .4);   // the view stretches
+    roll += pull * .3;
   } else {                                        // down the spiral
     const u = P - 1, n = N();
     let a, rad = RC, y, ly;
@@ -536,6 +556,8 @@ function moveCamera(t) {
       eye = add(mul(eye, 1 - k), mul(close, k)); look = add(mul(look, 1 - k), mul(p.center, k)); roll *= 1 - k;
     }
   }
+  if (P >= 1) cam.focal *= 1 - pull * .4;
+  eye = add(eye, mul([Math.sin(t * 37), Math.sin(t * 43), Math.sin(t * 31)], pull * pull * .025 * calm));
   const f = norm(sub(look, eye)); let r = norm(cross(f, [0, 1, 0])), u = cross(r, f);
   const free = smooth((P - .5) * 2) * (1 - zoomK * .8);   // mouse look
   eye = add(eye, add(mul(r, aim.x * 2.4 * free), mul(u, -aim.y * 1.5 * free)));
@@ -607,7 +629,7 @@ function sculpture(shape, c, face, t) {
       for (let k = 0; k < 6; k++) { const d = add(mul(x, Math.cos(k * 1.0472)), mul(y, Math.sin(k * 1.0472))); rod(add(o, mul(d, R * .2)), add(o, mul(d, R * .72)), .09, colour === ONYX ? GOLD : ONYX); }
       solid(G.ball, basis(mul(x, R * .27), mul(y, R * .27), mul(z, .34), o), IVORY);
     });
-  } else if (shape === 2) {                        // forge: a knot being printed
+  } else if (shape === 2) {                        // print room: a knot being printed
     const a = face + t * .18;
     solid(G.knot, basis(spinY([1, 0, 0], a), [0, 1, 0], spinY([0, 0, 1], a), c), GOLD, { band: 1, bandY: c[1] - 3 + (t * .5) % 6 });
   } else if (shape === 3) {                        // app bay: a globe of tiles
@@ -642,18 +664,19 @@ function ring(shape, values) {
 }
 function draw(t, speed) {
   if (!gl) return;
-  const px = canvas.height / (2 * cam.tan), warp = clamp(speed * .1, 0, .34);
+  const px = canvas.height / (2 * cam.tan), warp = clamp(speed * .1 + pull * .3, 0, .5);
   const mx = mouse.x / W * 2 - 1, my = 1 - mouse.y / H * 2;
   const rayD = laptop || drag ? norm(add(cam.f, add(mul(cam.r, mx * cam.tan * W / H), mul(cam.u, my * cam.tan)))) : mul(cam.f, -1);
   const eyes = { vp: cam.vp, eye: cam.eye, F: cam.f, R: cam.r, U: cam.u, focal: cam.focal, time: t % 900, holeY: HY };
   const floorY = endY() - 1.4, faceEnd = (N() - 1) * TURN + 1.4, heart = [0, endY() + 4, 0];
 
   gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE);
-  into(RT.hole); use(G.space, { ...eyes, hole: [0, HY, 0], res: [RT.hole.w, RT.hole.h], red: view.red, power: view.power, spin: view.spin % 600 }); full();
+  into(RT.hole); use(G.space, { ...eyes, hole: [0, HY, 0], res: [RT.hole.w, RT.hole.h], pull, red: view.red, power: view.power, spin: view.spin % 600 }); full();
   into(RT.ms); gl.depthMask(true); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-  texture(0, RT.hole.tex); use(G.copy, { tex: 0 }); full();
+  texture(0, RT.hole.tex); gl.enable(gl.DEPTH_TEST);
+  use(G.holeCopy, { ...eyes, tex: 0, hole: [0, HY, 0], lens: [cam.tan * W / H, cam.tan] }); full();
 
-  gl.enable(gl.DEPTH_TEST);                        // solid things
+  // solid things
   use(G.block, { ...eyes, span: -endY() }); gl.bindVertexArray(G.cube); gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, G.blocks);
   if (inside) {
     use(G.metal, { ...eyes, floorY });
@@ -662,7 +685,7 @@ function draw(t, speed) {
   }
 
   gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false);   // light
-  use(G.points, { ...eyes, rayD, px, burst, red: view.red, span: -endY() - 6, floorY, tint: GOLD });
+  use(G.points, { ...eyes, rayD, px, burst, pull, red: view.red, span: -endY() - 6, floorY, tint: GOLD });
   gl.bindVertexArray(G.seeds);
   points({ kind: 0, size: .045, bright: .8 }, G.count * .55);
   points({ kind: 3, size: .07, bright: .42 }, G.count * .08);
@@ -678,7 +701,7 @@ function draw(t, speed) {
       ring(G.ringThin, { model: model([0, -i * DROP + 1.5, 0], t * .12 + i, 1.2 + t * .08, 4.1), tint: IVORY, alpha: .2 });
     });
   }
-  if (warp > .02) { gl.disable(gl.DEPTH_TEST); use(G.warp, { ...eyes, warp }); gl.bindVertexArray(G.lines); gl.drawArrays(gl.LINES, 0, 1800); }
+  if (warp > .02) { gl.disable(gl.DEPTH_TEST); use(G.warp, { ...eyes, warp, pull, hole: [0, HY, 0] }); gl.bindVertexArray(G.lines); gl.drawArrays(gl.LINES, 0, 1800); }
   gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
   resolve();
 
@@ -709,7 +732,7 @@ function draw(t, speed) {
   for (let i = RT.bloom.length - 1; i > 0; i--) { const small = RT.bloom[i]; into(RT.bloom[i - 1]); texture(0, small.tex); set(G.up, { texel: [1 / small.w, 1 / small.h] }); full(); }
   gl.disable(gl.BLEND);
   into(null); texture(0, RT.scene.tex); texture(1, RT.bloom[0].tex);
-  use(G.compose, { scene: 0, glow: 1, time: t % 100, amount: .52, aberr: .0025 + warp * .03, flash: clamp(flash) });
+  use(G.compose, { scene: 0, glow: 1, time: t % 100, amount: .52, aberr: .0025 + warp * .03, flash: clamp(flash), pull, centre: holeOnScreen() });
   full();
 }
 
@@ -794,14 +817,25 @@ function frame(ms) {
   if (autoQ && step > 30 && step < 400) { if (++slow > 50 && quality > .5) { quality *= .82; slow = 0; resize(); } } else slow = Math.max(0, slow - 1);
   if (inside && !drag && ms - lastInput > 180 && T !== Math.round(T)) T = clamp(dir > 0 ? Math.ceil(T - .12) : Math.floor(T + .12), 0, END());
   const stiff = P < 1 || T < 1 ? 2.6 : 11;        // smooth spring motion
+  if (!(inside && !drag && T === 1 && P < .98)) {
   vel += (stiff * (T - P) - 2 * Math.sqrt(stiff) * vel) * dt; P += vel * dt;
+  }
   if (Math.abs(T - P) < .0005 && Math.abs(vel) < .002) { P = T; vel = 0; }
+  if (inside && !drag && T === 1 && P < .98) {
+    if (!fall) fall = { from: P, k: 0 };
+    fall.k = Math.min(1, fall.k + dt / (4.2 * (1 - fall.from * .6)));
+    const k = fall.k, next = mix(fall.from, 1, k * k * k * (10 - 15 * k + 6 * k * k));
+    vel = (next - P) / dt; P = next;
+    if (k === 1) { vel = 0; fall = null; }
+  } else fall = null;
   const speed = Math.abs(vel);
+  suck += (suckGoal - suck) * Math.min(1, dt * (suckGoal ? 1.3 : 1.8));
+  pull = Math.max(suck, inside && P < 1 ? smooth(P / .55) * smooth((1 - P) / .4) : 0) * calm;
 
   view.dist += (view.goal - view.dist) * Math.min(1, dt * 1.6);
   view.size += (view.sizeGoal - view.size) * Math.min(1, dt * 3);
   view.power += ((charging ? 1 : hover ? .3 : 0) - view.power) * Math.min(1, dt * 2.5);
-  view.spin += dt * (inside ? 2.6 : 1.4 + view.power * 6);
+  view.spin += dt * (pull * 7 + (inside ? 2.6 : 1.4 + view.power * 6));
   const drift = inside ? Math.sin(t / 7) * .45 : 0;
   view.yaw += (aim.yaw + aim.x * .25 + drift - view.yaw) * Math.min(1, dt * 3);
   view.pitch += (aim.pitch + aim.y * .14 - view.pitch) * Math.min(1, dt * 3);
@@ -954,7 +988,7 @@ gate.addEventListener("submit", async e => {
   try { [out] = await Promise.all([login(key), wait(1500)]); }
   catch { out = { status: 0, code: "" }; }
   raining = false; keyBox.value = "";
-  if (out.data) return enter(out.name, out.data.access_token);
+  if (out.data) return enter(out.name, out.data.access_token, out.data.user);
   if (out.code === "invalid_credentials") { reject(); if (fails < 3) msg.textContent += " · invalid_credentials"; return; }
   msg.textContent = out.code === "key_format" ? "key must look like name-secretwords"
     : out.status === 429 ? "too many signals. wait a while" : `signal lost · ${out.status} ${out.code}`;
@@ -989,24 +1023,31 @@ async function type(el, text, speed) {
   const mine = run; el.textContent = "";
   for (const ch of text) { if (mine !== run) return; el.textContent += ch; await wait(speed); }
 }
-async function enter(name, access) {
+async function enter(name, access, user) {
+  const owner = name === "gozt", first = !owner && !user?.user_metadata?.seen_horizon;
   token = access; fails = 0; const mine = ++run;
   msg.textContent = ""; gate.classList.add("off"); hint.classList.add("off"); core.classList.add("off");
-  setRooms(name); view.goal = 7; aim.pitch = .08; portal();
+  setRooms(name); view.goal = 7; aim.pitch = .08; portal(); suckGoal = .85;
   await wait(2300); if (mine !== run) return;
-  view.goal = 19; aim.pitch = .2; aim.yaw += 1.1;
+  suckGoal = 0; view.goal = 19; aim.pitch = .2; aim.yaw += 1.1;
   P = T = vel = anchor = 0; inside = true; $("lock").classList.remove("off"); activity();
   $("cue").textContent = laptop ? "scroll to fall in" : "swipe up to fall in";
   $("line").textContent = "";
-  await type($("welcome"), (name === "gozt" ? "Welcome back, GOzT" : "Welcome, " + name[0].toUpperCase() + name.slice(1)) + ".", 80);
+  document.body.classList.toggle("owner", owner);
+  if (owner) sparks(W / 2, H * .16, 140, 6, "#e8d2a8");
+  await type($("welcome"), owner ? "Welcome home, GOzT." : `Welcome, ${name[0].toUpperCase() + name.slice(1)}, to the event horizon.`, owner ? 110 : 60);
   await wait(700); if (mine !== run) return;
-  await type($("line"), "Time moves differently here.", 65);
+  await type($("line"), owner ? "This horizon is yours. Every room awaits you." : first ? "Time moves differently here." : "Your dock is ready for you.", 55);
+  if (first && mine === run) fetch(SUPABASE_URL + "/auth/v1/user", {
+    method: "PUT", headers: { apikey: SUPABASE_KEY, Authorization: "Bearer " + access, "Content-Type": "application/json" },
+    body: JSON.stringify({ data: { seen_horizon: true } })
+  }).catch(() => {});
 }
 function leave() {
   if (token) fetch(SUPABASE_URL + "/auth/v1/logout?scope=local", { method: "POST",
     headers: { apikey: SUPABASE_KEY, Authorization: "Bearer " + token } }).catch(() => {});
   if (inside) flash = 1;
-  token = null; run++; busy = false; inside = false; zoom = -1; zoomK = 0; clearTimeout(idle);
+  token = null; run++; suckGoal = 0; fall = null; document.body.classList.remove("owner"); busy = false; inside = false; zoom = -1; zoomK = 0; clearTimeout(idle);
   P = T = vel = anchor = 0; view.goal = 15; aim.yaw = 0; aim.pitch = .16; keyBox.value = "";
   gate.classList.add("off"); $("lock").classList.add("off"); core.classList.remove("off"); hint.classList.remove("off");
 }
