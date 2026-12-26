@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>GOzT HORIZON</title>
 <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@200;400;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=11">
+<link rel="stylesheet" href="style.css?v=12">
 </head>
 <body>
 <canvas id="gl"></canvas>
@@ -50,9 +50,27 @@
     <header><h4 id="rname"></h4><button type="button" id="rclose">CLOSE</button></header>
     <input id="rsearch" type="text" placeholder="search this room" autocomplete="off" spellcheck="false" aria-label="Search files">
     <ul id="flist"></ul>
+    <div id="bar" hidden><i></i></div>
     <p id="rstat" aria-live="polite"></p>
     <button type="button" id="rup">UPLOAD FILES</button>
     <input id="rfile" type="file" multiple hidden>
+  </div>
+</div>
+<button type="button" id="seek" class="off">SEARCH</button>
+<div id="find" class="off">
+  <div class="glass sheet">
+    <header><h4>SEARCH</h4><button type="button" id="sclose">CLOSE</button></header>
+    <input id="sq" type="text" placeholder="search all rooms" autocomplete="off" spellcheck="false" aria-label="Search all rooms">
+    <ul id="slist"></ul>
+    <p id="sstat" aria-live="polite"></p>
+  </div>
+</div>
+<div id="view" class="off">
+  <div class="glass sheet">
+    <header><h4 id="vname"></h4><span><button type="button" id="vcopy" hidden>COPY</button><button type="button" id="vx">CLOSE</button></span></header>
+    <pre id="vtext" hidden></pre>
+    <canvas id="vgl" hidden></canvas>
+    <p id="vstat" aria-live="polite"></p>
   </div>
 </div>
 <div id="toggles">
@@ -64,6 +82,6 @@
 
 <button id="lock" class="off">LOCK</button>
 <button id="mute">SOUND ON</button>
-<script src="script.js?v=11"></script>
+<script src="script.js?v=12"></script>
 </body>
 </html>

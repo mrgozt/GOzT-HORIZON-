@@ -834,6 +834,7 @@ function nudge(amount) {                          // wheel or finger: follow, th
 let station = 0, fell = false;
 function frame(ms) {
   const step = ms - last, dt = Math.min(.05, step / 1000 || .016), t = ms / 1000; last = ms;
+  if (isOpen("view") || isOpen("find")) return requestAnimationFrame(frame);   // rest the scene behind overlays
   if (autoQ && step > 30 && step < 400) { if (++slow > 90 && quality > .75) { quality = Math.max(.75, quality * .88); slow = 0; resize(); } } else slow = Math.max(0, slow - 1);
   if (inside && !drag && ms - lastInput > 180 && T !== Math.round(T)) T = clamp(dir > 0 ? Math.ceil(T - .12) : Math.floor(T + .12), 0, END());
   const stiff = P < 1 || T < 1 ? 2.6 : 11;        // smooth spring motion
@@ -946,7 +947,7 @@ function release() {
 function pointAt(e) { mouse.x = e.clientX; mouse.y = e.clientY; mouse.last = performance.now() / 1000; if (opts.motion) { aim.x = e.clientX / W - .5; aim.y = e.clientY / H - .5; } }
 addEventListener("pointerdown", e => {
   sound(); pointAt(e); activity();
-  if (e.button === 2 || e.target.closest("input, li, button:not(#core), #vault, #room")) return;
+  if (e.button === 2 || e.target.closest("input, li, button:not(#core), #vault, #room, #view, #find")) return;
   drag = { x: e.clientX, y: e.clientY, yaw: aim.yaw, pitch: aim.pitch, T: Math.round(T), spin: spinOff, moved: false, axis: "" };
   if (e.target === core) press();
 });
@@ -980,7 +981,7 @@ addEventListener("wheel", e => {
 }, { passive: false });
 addEventListener("keydown", e => {
   activity();
-  if (panelOpen()) { if (e.key === "Escape") closeRoom(); return; }
+  if (panelOpen()) { if (e.key === "Escape") isOpen("view") ? closeView() : isOpen("find") ? closeFind() : closeRoom(); return; }
   if (vaultOpen()) { if (e.key === "Escape") closeVault(); return; }
   if (e.key === "Escape") { if (zoom >= 0) zoom = -1; else leave(); return; }
   if (inside && ["ArrowDown", "PageDown", "ArrowRight"].includes(e.key)) go(Math.round(T) + 1);
@@ -1129,7 +1130,8 @@ const MAX = 100 * 1024 * 1024, PART = 45 * 1024 * 1024;   // the free plan takes
 const STORE = SUPABASE_URL + "/storage/v1/object";
 let me = "", folder = "", files = [], sending = null, listing = 0;
 const auth = more => ({ apikey: SUPABASE_KEY, Authorization: "Bearer " + token, ...more });
-const panelOpen = () => !$("room").classList.contains("off");
+const isOpen = id => !$(id).classList.contains("off");
+const panelOpen = () => isOpen("room") || isOpen("view") || isOpen("find");
 const say = text => $("rstat").textContent = text;
 const why = e => e === 401 || e === 403 ? "not allowed, or session ended. lock and sign in again" : e === 409 ? "already there" : e === 413 ? "too large" : typeof e === "number" ? "storage error " + e : "no connection";
 const pack = bytes => { let s = ""; bytes.forEach(b => s += String.fromCharCode(b)); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
@@ -1141,10 +1143,7 @@ async function seal12(key, data, aad) {
 }
 const open12 = (key, buf, aad) => crypto.subtle.decrypt({ name: "AES-GCM", iv: buf.slice(0, 12), additionalData: new TextEncoder().encode(aad) }, key, buf.slice(12));
 
-async function loadFiles() {
-  const mine = ++listing, where = folder, key = vaultKey;
-  files = []; draw_files(); say("reading");
-  try {
+async function listFolder(where, key) {
     const all = [];
     for (let offset = 0; ; offset += 1000) {
       const r = await fetch(STORE + "/list/vault", { method: "POST", headers: auth({ "Content-Type": "application/json" }),
@@ -1156,7 +1155,7 @@ async function loadFiles() {
     all.filter(o => o.id).forEach(o => {
       const m = o.name.match(/^([a-z0-9]+)\.(\d+)\.([1-9]\d?)\.([\w-]+)$/);
       const [id, i, n, label] = m ? [m[1], +m[2], +m[3], m[4]] : [o.name, 0, 1, ""];
-      const f = groups.get(id) || { id, n, label, raw: o.name, parts: [], size: 0, at: o.created_at || "" };
+      const f = groups.get(id) || { id, n, label, raw: o.name, where, parts: [], size: 0, at: o.created_at || "" };
       f.parts[i] = where + "/" + o.name; f.size += o.metadata?.size || 0; groups.set(id, f);
     });
     const found = [...groups.values()];
@@ -1168,8 +1167,15 @@ async function loadFiles() {
       f.whole = f.parts.filter(Boolean).length === f.n;
       if (where === "box") f.size = Math.max(0, f.size - 28 * f.parts.filter(Boolean).length);
     }
+    return found.sort((a, b) => b.at.localeCompare(a.at));
+}
+async function loadFiles() {
+  const mine = ++listing, where = folder, key = vaultKey;
+  files = []; draw_files(); say("reading");
+  try {
+    const found = await listFolder(where, key);
     if (mine !== listing) return;
-    files = found.sort((a, b) => b.at.localeCompare(a.at)); say(""); draw_files();
+    files = found; say(""); draw_files();
   } catch (e) { if (mine === listing) say(why(e)); }
 }
 
@@ -1185,6 +1191,7 @@ function draw_files() {
     info.append(name, meta); li.append(info, acts);
     const normal = () => {
       acts.textContent = "";
+      if (f.whole && kind(f)) acts.append(button("PREVIEW", () => preview(f)));
       if (f.whole) acts.append(button("GET", () => download(f)));
       if (me !== "gozt") return;                      // only the owner ever sees delete
       const del = button("HOLD TO DELETE", null, "hold"); let timer;
@@ -1214,8 +1221,8 @@ async function remove(f) {
   try { await erase(f.parts.filter(Boolean)); await loadFiles(); say("deleted"); } catch (e) { say(why(e)); }
 }
 
-async function download(f) {
-  const key = vaultKey, secret = folder === "box", mine = run;
+async function download(f, say = text => $("rstat").textContent = text) {
+  const key = vaultKey, secret = f.where === "box", mine = run;
   try {
     const pieces = [];
     for (let i = 0; i < f.n; i++) {
@@ -1249,7 +1256,8 @@ async function upload(list) {
   const where = folder, key = vaultKey, mine = run;
   if (me !== "gozt" && where !== "guest") return;
   uploading = true; $("rup").disabled = true;
-  let done = 0, problem = "";
+  let done = 0, problem = "", before = 0;
+  const total = list.reduce((s, f) => s + (f.size > MAX ? 0 : f.size), 0) || 1;
   for (const file of list) {
     if (mine !== run) break;
     if (file.size > MAX) { problem = file.name + " is over 100 MB"; continue; }
@@ -1265,16 +1273,17 @@ async function upload(list) {
         let body = file.slice(i * PART, (i + 1) * PART);
         if (where === "box") body = await seal12(key, await body.arrayBuffer(), `${id}.${i}.${n}`);
         const path = `${where}/${id}.${i}.${n}.${pack(label)}`;
-        await send(path, body, f => { if (mine === run) say(`uploading ${short} · ${Math.round((i + f) / n * 100)}%`); });
+        await send(path, body, f => { if (mine !== run) return; const all = (before + (i + f) / n * file.size) / total; say(`uploading ${short} · ${Math.round(all * 100)}%`); bar(all); });
         sent.push(path);
       }
       if (sent.length === n) done++;
+      before += file.size;
     } catch (e) {
       problem = short + ": " + why(e);
       if (me === "gozt" && sent.length && mine === run) erase(sent).catch(() => {});
     }
   }
-  uploading = false; sending = null; $("rup").disabled = false; $("rfile").value = "";
+  bar(null); uploading = false; sending = null; $("rup").disabled = false; $("rfile").value = "";
   if (mine !== run) return;
   if (panelOpen() && folder === where) await loadFiles();
   say(problem || `${done} file${done === 1 ? "" : "s"} uploaded`);
@@ -1315,7 +1324,7 @@ async function enter(name, access) {
   $("veil").classList.add("on");
   await wait(600); if (mine !== run) return;
   dive = null; suck = suckGoal = 0; view.dist = 25; view.goal = 19; aim.pitch = .2;   // moved while the screen is dark
-  P = T = vel = anchor = 0; inside = true; $("lock").classList.remove("off"); activity();
+  P = T = vel = anchor = 0; inside = true; $("lock").classList.remove("off"); $("seek").classList.remove("off"); activity();
   $("veil").classList.remove("on");
   $("cue").textContent = laptop ? "scroll to fall in" : "swipe up to fall in";
   $("welcome").innerHTML = `<small>${name === "gozt" ? "Welcome back" : "Welcome"}</small><b>${name === "gozt" ? "GOzT" : name[0].toUpperCase() + name.slice(1)}</b>`;
@@ -1325,9 +1334,9 @@ function leave() {
   if (token) fetch(SUPABASE_URL + "/auth/v1/logout?scope=local", { method: "POST",
     headers: { apikey: SUPABASE_KEY, Authorization: "Bearer " + token } }).catch(() => {});
   if (inside) flash = 1;
-  token = null; run++; vaultKey = null; closeVault(); closeRoom(); sending?.abort(); files = []; $("flist").textContent = ""; dive = null; $("veil").classList.remove("on"); suckGoal = 0; fall = null; $("welcome").classList.remove("show"); busy = false; inside = false; zoom = -1; zoomK = 0; clearTimeout(idle);
+  token = null; run++; vaultKey = null; closeVault(); closeRoom(); sending?.abort(); files = []; $("flist").textContent = ""; wipe(); dive = null; $("veil").classList.remove("on"); suckGoal = 0; fall = null; $("welcome").classList.remove("show"); busy = false; inside = false; zoom = -1; zoomK = 0; clearTimeout(idle);
   P = T = vel = anchor = 0; view.goal = 15; aim.yaw = 0; aim.pitch = .16; keyBox.value = "";
-  gate.classList.add("off"); $("lock").classList.add("off"); core.classList.remove("off"); hint.classList.remove("off");
+  gate.classList.add("off"); $("lock").classList.add("off"); $("seek").classList.add("off"); core.classList.remove("off"); hint.classList.remove("off");
 }
 $("lock").onclick = leave;
 function activity() {                             // auto-lock after 5 quiet minutes
@@ -1343,3 +1352,141 @@ if (document.fonts) Promise.all([400, 800].map(w => document.fonts.load(w + ' 10
 try { const s = +localStorage.getItem("seal"); if (s > Date.now()) seal(s); } catch {}
 requestAnimationFrame(frame);
 canvas.addEventListener("webglcontextlost", e => { e.preventDefault(); msg.textContent = "3D paused by the device. refresh the page"; });
+
+/* ---------- previews, search, drag and drop ----------
+   Decrypted bytes and names live only in memory and are dropped on close and on lock. */
+const TEXT = /\.(txt|md|json|js|mjs|ts|jsx|tsx|py|html?|css|c|h|cpp|hpp|ino|gcode|java|rs|go|sh|sql|csv|xml|ya?ml|toml|ini|log|scad|svg)$/i;
+const kind = f => f.where === "print" && /\.stl$/i.test(f.name) ? (f.size <= 50e6 ? "stl" : "") : TEXT.test(f.name) && f.size <= 1048576 ? "text" : "";
+let viewing = 0, finding = 0, abort = null, dropGl = null, found = [];
+
+async function preview(f) {
+  closeView();
+  const mine = viewing, key = vaultKey, type = kind(f), ctl = abort = new AbortController();
+  const tell = t => { if (mine === viewing) $("vstat").textContent = t; };
+  $("vname").textContent = f.name; $("view").classList.remove("off"); tell("reading");
+  try {
+    const pieces = [];
+    for (let i = 0; i < f.n; i++) {
+      const r = await fetch(STORE + "/authenticated/vault/" + f.parts[i], { headers: auth(), signal: ctl.signal });
+      if (!r.ok) throw r.status;
+      const buf = await r.arrayBuffer();
+      pieces.push(f.where === "box" ? await open12(key, buf, `${f.id}.${i}.${f.n}`) : buf);
+      if (mine !== viewing) return;
+    }
+    const data = await new Blob(pieces).arrayBuffer();
+    if (mine !== viewing) return;
+    if (type === "text") {
+      $("vtext").textContent = new TextDecoder().decode(data);       // textContent: never parsed as HTML
+      $("vtext").hidden = $("vcopy").hidden = false; tell("");
+    } else { $("vgl").hidden = false; showSTL(data); tell("drag to rotate · pinch or scroll to zoom"); }
+  } catch (e) { tell(typeof e === "number" ? why(e) : "could not preview this file"); }
+}
+function closeView() {
+  viewing++; abort?.abort(); dropGl?.(); dropGl = null;
+  $("view").classList.add("off"); $("vtext").textContent = $("vname").textContent = $("vstat").textContent = "";
+  $("vtext").hidden = $("vcopy").hidden = $("vgl").hidden = true; $("vcopy").textContent = "COPY";
+}
+
+function readSTL(data) {
+  const view = new DataView(data), n = data.byteLength >= 84 ? view.getUint32(80, true) : 0;
+  if (n && data.byteLength === 84 + n * 50) {                        // binary
+    const p = new Float32Array(n * 9);
+    for (let t = 0; t < n; t++) for (let k = 0; k < 9; k++) p[t * 9 + k] = view.getFloat32(96 + t * 50 + k * 4, true);
+    return p;
+  }
+  const out = [], re = /vertex\s+(\S+)\s+(\S+)\s+(\S+)/g, text = new TextDecoder().decode(data);
+  for (let m; (m = re.exec(text));) out.push(+m[1], +m[2], +m[3]);
+  return new Float32Array(out.slice(0, out.length - out.length % 9));
+}
+function showSTL(data) {
+  const p = readSTL(data), lo = [1 / 0, 1 / 0, 1 / 0], hi = [-1 / 0, -1 / 0, -1 / 0];
+  for (let i = 0; i < p.length; i++) { const k = i % 3; if (p[i] < lo[k]) lo[k] = p[i]; if (p[i] > hi[k]) hi[k] = p[i]; }
+  const size = Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
+  if (!(size > 0 && size < Infinity)) throw new Error("empty");
+  for (let i = 0; i < p.length; i++) p[i] = (p[i] - (lo[i % 3] + hi[i % 3]) / 2) * 2 / size;
+  const old = $("vgl"), cv = old.cloneNode(); old.replaceWith(cv);    // a fresh context each time
+  const g = cv.getContext("webgl2", { antialias: true });
+  const prog = g.createProgram();
+  [[g.VERTEX_SHADER, `#version 300 es
+    in vec3 a; uniform vec2 rot, fit; uniform float zoom; out vec3 v;
+    void main(){ float c=cos(rot.x), s=sin(rot.x), C=cos(rot.y), S=sin(rot.y);
+      vec3 q=vec3(c*a.x-s*a.y, s*a.x+c*a.y, a.z);           // STL is z-up
+      v=vec3(q.x, C*q.z-S*q.y, -S*q.z-C*q.y);
+      gl_Position=vec4(v.xy*fit*zoom*.9, -v.z*.5, 1.); }`],
+   [g.FRAGMENT_SHADER, `#version 300 es
+    precision highp float; in vec3 v; out vec4 o;
+    void main(){ vec3 n=normalize(cross(dFdx(v),dFdy(v))); float d=abs(dot(n,normalize(vec3(-.4,.6,.7)))), r=pow(d,24.);
+      o=vec4(vec3(.13,.1,.06)+vec3(.72,.58,.37)*d+vec3(.95,.93,.89)*r*.5,1.); }`]
+  ].forEach(([type, src]) => { const s = g.createShader(type); g.shaderSource(s, src); g.compileShader(s); g.attachShader(prog, s); });
+  g.linkProgram(prog); g.useProgram(prog);
+  g.bindBuffer(g.ARRAY_BUFFER, g.createBuffer()); g.bufferData(g.ARRAY_BUFFER, p, g.STATIC_DRAW);
+  const at = g.getAttribLocation(prog, "a"), U = n => g.getUniformLocation(prog, n);
+  g.enableVertexAttribArray(at); g.vertexAttribPointer(at, 3, g.FLOAT, false, 0, 0); g.enable(g.DEPTH_TEST);
+  let yaw = .6, pitch = .5, zoom = 1, queued = 0;
+  const count = p.length / 3, touches = new Map();
+  const paint = () => {
+    queued = 0;
+    const k = Math.min(devicePixelRatio || 1, 2.5), w = Math.round(cv.clientWidth * k), h = Math.round(cv.clientHeight * k), m = Math.min(w, h);
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+    g.viewport(0, 0, w, h); g.uniform2f(U("rot"), yaw, pitch); g.uniform2f(U("fit"), m / w, m / h); g.uniform1f(U("zoom"), zoom);
+    g.drawArrays(g.TRIANGLES, 0, count);
+  };
+  const ask = () => { queued ||= requestAnimationFrame(paint); };   // draws only when something moves
+  const scale = f => { zoom = Math.min(12, Math.max(.3, zoom * f)); ask(); };
+  cv.onpointerdown = e => { cv.setPointerCapture(e.pointerId); touches.set(e.pointerId, [e.clientX, e.clientY]); };
+  cv.onpointerup = cv.onpointercancel = e => touches.delete(e.pointerId);
+  cv.onpointermove = e => {
+    const was = touches.get(e.pointerId); if (!was) return;
+    activity();
+    const other = [...touches].find(([id]) => id !== e.pointerId)?.[1];
+    if (other) scale(Math.hypot(e.clientX - other[0], e.clientY - other[1]) / (Math.hypot(was[0] - other[0], was[1] - other[1]) || 1));
+    else { yaw += (e.clientX - was[0]) * .01; pitch = Math.min(1.57, Math.max(-1.57, pitch + (e.clientY - was[1]) * .01)); ask(); }
+    touches.set(e.pointerId, [e.clientX, e.clientY]);
+  };
+  cv.onwheel = e => { activity(); scale(Math.exp(-e.deltaY * .0012)); };
+  addEventListener("resize", ask); paint();
+  dropGl = () => { cancelAnimationFrame(queued); removeEventListener("resize", ask); g.getExtension("WEBGL_lose_context")?.loseContext(); };
+}
+
+/* one search across every room this person may open */
+function drawFound() {
+  const list = $("slist"), want = $("sq").value.trim().toLowerCase(); list.textContent = "";
+  found.filter(f => f.name.toLowerCase().includes(want)).forEach(f => {
+    const li = document.createElement("li"), info = document.createElement("div"), acts = document.createElement("span");
+    const name = document.createElement("b"), meta = document.createElement("small");
+    name.textContent = f.name; meta.textContent = `${f.room} · ${sizeText(f.size)}${f.whole ? "" : " · incomplete"}`;
+    if (f.whole && kind(f)) acts.append(button("PREVIEW", () => preview(f)));
+    if (f.whole) acts.append(button("GET", () => download(f, t => $("sstat").textContent = t)));
+    info.append(name, meta); li.append(info, acts); list.append(li);
+  });
+}
+async function openFind() {
+  if (!token) return;
+  closeFind(); const mine = finding, key = vaultKey;
+  $("find").classList.remove("off"); $("sstat").textContent = "reading";
+  const rooms = Object.entries(FOLDERS).filter(([, w]) => me === "gozt" ? w !== "box" || key : w === "guest");
+  const results = await Promise.allSettled(rooms.map(async ([room, w]) => (await listFolder(w, key)).map(f => ({ ...f, room }))));
+  if (mine !== finding) return;
+  found = results.flatMap(r => r.value || []);
+  $("sstat").textContent = results.some(r => r.status === "rejected") ? "some rooms could not be read" : found.length ? "" : "no files yet";
+  drawFound();
+}
+function closeFind() { finding++; found = []; $("find").classList.add("off"); $("sq").value = $("sstat").textContent = ""; $("slist").textContent = ""; }
+
+function bar(part) { $("bar").hidden = part === null; $("bar").firstChild.style.width = (part || 0) * 100 + "%"; }
+function wipe() { closeView(); closeFind(); $("rsearch").value = ""; bar(null); }
+
+$("seek").onclick = openFind; $("sclose").onclick = closeFind; $("vx").onclick = closeView;
+$("sq").addEventListener("input", () => { drawFound(); activity(); });
+$("vcopy").onclick = () => navigator.clipboard.writeText($("vtext").textContent)
+  .then(() => $("vcopy").textContent = "COPIED", () => $("vcopy").textContent = "COPY FAILED");
+
+// a stray drop must never make the browser open the file and leave the site
+const dropOk = e => e.target.closest?.("#rbox") && !isOpen("view") && !$("rup").hidden && !uploading;
+["dragover", "drop"].forEach(type => addEventListener(type, e => {
+  if (!e.dataTransfer?.types.includes("Files")) return;
+  e.preventDefault(); const ok = dropOk(e);
+  e.dataTransfer.dropEffect = ok ? "copy" : "none"; $("rbox").classList.toggle("over", !!ok && type === "dragover");
+  if (ok && type === "drop") { activity(); upload([...e.dataTransfer.files]); }
+}));
+addEventListener("dragleave", e => { if (!e.relatedTarget) $("rbox").classList.remove("over"); });
