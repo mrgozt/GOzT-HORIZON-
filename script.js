@@ -34,7 +34,7 @@ const TURN = 1.9, DROP = 6, RC = 15, RP = 7, HY = 36;   // the spiral; the black
 let W = innerWidth, H = innerHeight;
 let inside = false, token = null, busy = false, charging = false, hover = false, drag = null;
 let P = 0, T = 0, vel = 0, anchor = 0, dir = 1, lastInput = 0, zoom = -1, zoomK = 0, spinOff = 0, pulse = 0, flash = 0, burst = 0;
-let raining = false, pull = 0, suck = 0, suckGoal = 0, fall = null, quality = laptop ? 1 : .8, autoQ = true;
+let raining = false, pull = 0, suck = 0, suckGoal = 0, fall = null, quality = 1, autoQ = true;
 const view = { dist: 34, goal: 15, size: 1, sizeGoal: 1, red: 0, yaw: 0, pitch: .16, power: 0, spin: 0 };
 const aim = { yaw: 0, pitch: .16, x: 0, y: 0 };
 const mouse = { x: W * .8, y: H * .25, last: -9e9 };
@@ -471,7 +471,7 @@ function resize() {
   fx.width = W; fx.height = H;
   rain = Array.from({ length: Math.ceil(W / 18) }, () => Math.random() * -H);
   if (!gl) return;
-  const k = Math.min(devicePixelRatio || 1, laptop ? 1.75 : 1.5) * quality;
+  const k = Math.min(devicePixelRatio || 1, 2) * quality;
   const w = canvas.width = Math.max(2, Math.round(W * k)), h = canvas.height = Math.max(2, Math.round(H * k));
   if (RT) { [RT.scene, RT.hole, ...RT.soft, ...RT.bloom].forEach(t => { gl.deleteTexture(t.tex); gl.deleteFramebuffer(t.fbo); }); gl.deleteFramebuffer(RT.ms.fbo); RT.ms.buffers.forEach(b => gl.deleteRenderbuffer(b)); }
   const part = d => target(Math.max(1, w >> d), Math.max(1, h >> d));
@@ -831,7 +831,7 @@ function nudge(amount) {                          // wheel or finger: follow, th
 let station = 0, fell = false;
 function frame(ms) {
   const step = ms - last, dt = Math.min(.05, step / 1000 || .016), t = ms / 1000; last = ms;
-  if (autoQ && step > 30 && step < 400) { if (++slow > 50 && quality > .5) { quality *= .82; slow = 0; resize(); } } else slow = Math.max(0, slow - 1);
+  if (autoQ && step > 30 && step < 400) { if (++slow > 90 && quality > .75) { quality = Math.max(.75, quality * .88); slow = 0; resize(); } } else slow = Math.max(0, slow - 1);
   if (inside && !drag && ms - lastInput > 180 && T !== Math.round(T)) T = clamp(dir > 0 ? Math.ceil(T - .12) : Math.floor(T + .12), 0, END());
   const stiff = P < 1 || T < 1 ? 2.6 : 11;        // smooth spring motion
   if (!(inside && !drag && T === 1 && P < .98)) {
