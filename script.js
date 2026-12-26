@@ -866,7 +866,7 @@ function frame(ms) {
   flash *= Math.exp(-dt * 3); burst *= Math.exp(-dt * 2);
 
   if ((P > .45) !== fell) { fell = P > .45; if (inside) plunge(); }
-  const s = Math.round(P); if (s !== station) { station = s; if (inside && s >= 1) { arrive(s); pulse = 1; } }
+  const s = Math.round(P); if (s !== station) { station = s; if (inside && s >= 1) { arrive(s); pulse = 1; offer(s - 1); } }
   pulse = Math.max(0, pulse - dt * .7);
   travelNoise(speed);
   moveCamera(t); draw(t, speed); overlay(t); hud();
@@ -947,7 +947,7 @@ function release() {
 function pointAt(e) { mouse.x = e.clientX; mouse.y = e.clientY; mouse.last = performance.now() / 1000; if (opts.motion) { aim.x = e.clientX / W - .5; aim.y = e.clientY / H - .5; } }
 addEventListener("pointerdown", e => {
   sound(); pointAt(e); activity();
-  if (e.button === 2 || e.target.closest("input, li, button:not(#core), #vault, #room, #view, #find")) return;
+  if (e.button === 2 || e.target.closest("input, li, button:not(#core), #vault, #room, #view, #find, #chat, #orb, #balloon")) return;
   drag = { x: e.clientX, y: e.clientY, yaw: aim.yaw, pitch: aim.pitch, T: Math.round(T), spin: spinOff, moved: false, axis: "" };
   if (e.target === core) press();
 });
@@ -974,14 +974,15 @@ addEventListener("pointerup", e => {
 addEventListener("pointercancel", () => { drag = null; release(); });
 addEventListener("contextmenu", e => { e.preventDefault(); if (panelOpen()) return; if (zoom >= 0) zoom = -1; else if (inside) go(Math.round(T) - 1); });
 addEventListener("wheel", e => {
-  activity(); if (panelOpen()) return;          // let the file list scroll
+  activity(); if (panelOpen() || e.target.closest?.("#chat")) return;          // let the file list scroll
   e.preventDefault(); if (!inside || vaultOpen()) return;
   if (zoom >= 0) { zoom = -1; lastInput = performance.now(); anchor = Math.round(T); return; }
   nudge(clamp(e.deltaY * (e.deltaMode ? 33 : 1), -110, 110) * .0028);
 }, { passive: false });
 addEventListener("keydown", e => {
   activity();
-  if (panelOpen()) { if (e.key === "Escape") isOpen("view") ? closeView() : isOpen("find") ? closeFind() : isOpen("chat") ? closeChat() : closeRoom(); return; }
+  if (e.target.closest?.("#chat")) { if (e.key === "Escape") setMode("orb"); return; }
+  if (panelOpen()) { if (e.key === "Escape") isOpen("view") ? closeView() : isOpen("find") ? closeFind() : isOpen("chat") && !$("chat").classList.contains("mini") ? setMode("orb") : closeRoom(); return; }
   if (vaultOpen()) { if (e.key === "Escape") closeVault(); return; }
   if (e.key === "Escape") { if (zoom >= 0) zoom = -1; else leave(); return; }
   if (inside && ["ArrowDown", "PageDown", "ArrowRight"].includes(e.key)) go(Math.round(T) + 1);
@@ -1131,7 +1132,7 @@ const STORE = SUPABASE_URL + "/storage/v1/object";
 let me = "", folder = "", files = [], sending = null, listing = 0;
 const auth = more => ({ apikey: SUPABASE_KEY, Authorization: "Bearer " + token, ...more });
 const isOpen = id => !$(id).classList.contains("off");
-const panelOpen = () => isOpen("room") || isOpen("view") || isOpen("find") || isOpen("chat");
+const panelOpen = () => isOpen("room") || isOpen("view") || isOpen("find") || (isOpen("chat") && !$("chat").classList.contains("mini"));
 const say = text => $("rstat").textContent = text;
 const why = e => e === 401 || e === 403 ? "not allowed, or session ended. lock and sign in again" : e === 409 ? "already there" : e === 413 ? "too large" : typeof e === "number" ? "storage error " + e : "no connection";
 const pack = bytes => { let s = ""; bytes.forEach(b => s += String.fromCharCode(b)); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
@@ -1326,7 +1327,7 @@ async function enter(name, access) {
   $("veil").classList.add("on");
   await wait(600); if (mine !== run) return;
   dive = null; suck = suckGoal = 0; view.dist = 25; view.goal = 19; aim.pitch = .2;   // moved while the screen is dark
-  P = T = vel = anchor = 0; inside = true; $("lock").classList.remove("off"); $("seek").classList.remove("off"); $("jbtn").classList.toggle("off", me !== "gozt"); activity();
+  P = T = vel = anchor = 0; inside = true; $("lock").classList.remove("off"); $("seek").classList.remove("off"); $("jbtn").classList.toggle("off", me !== "gozt"); activity(); if (me === "gozt") { setMode("orb"); readChat(); }
   $("veil").classList.remove("on");
   $("cue").textContent = laptop ? "scroll to fall in" : "swipe up to fall in";
   $("welcome").innerHTML = `<small>${name === "gozt" ? "Welcome back" : "Welcome"}</small><b>${name === "gozt" ? "GOzT" : name[0].toUpperCase() + name.slice(1)}</b>`;
@@ -1501,8 +1502,55 @@ const post = (table, row) => fetch(REST + table, { method: "POST",
 function logUse(action, f) {                       // uploads and deletes are logged by the database itself
   post("history", { action, room: f.where, name: f.where === "box" ? "private file" : f.name.slice(0, 200) }).catch(() => {});
 }
-let talking = 0, poll, newest = 0, asked = 0;
+let talking = 0, poll, newest = 0, asked = 0, mode = "off", quiet, hush, offered = new Set();
 const chatSay = text => $("cstat").textContent = text;
+const MARK = /\[\[(go|open):(\w+)\]\]\s*/g;
+
+/* three shapes: full panel, small floating window, glass bubble */
+function setMode(next) {
+  mode = next; const chat = $("chat"), box = chat.firstElementChild;
+  chat.classList.toggle("off", next !== "full" && next !== "mini"); chat.classList.toggle("mini", next === "mini");
+  $("orb").classList.toggle("off", next !== "orb"); $("pop").textContent = next === "mini" ? "EXPAND" : "POP OUT";
+  if (next !== "mini") box.style.left = box.style.top = box.style.right = box.style.bottom = "";
+  if (next !== "orb") { $("balloon").classList.add("off"); $("orb").classList.remove("news"); $("clist").scrollTop = $("clist").scrollHeight; }
+  else $("cq").blur();
+  stir();
+}
+function stir() {                                   // 30 quiet seconds: tuck away into the bubble
+  clearTimeout(quiet);
+  if (mode === "full" || mode === "mini") quiet = setTimeout(() => setMode("orb"), 30000);
+}
+function speak(text, act) {
+  if (mode !== "orb") return;
+  const b = $("balloon"); b.textContent = text.length > 140 ? text.slice(0, 137) + "…" : text;
+  b.onclick = act || (() => setMode("mini")); b.classList.remove("off"); $("orb").classList.add("news");
+  clearTimeout(hush); hush = setTimeout(() => { b.classList.add("off"); $("orb").classList.remove("news"); }, 8000);
+}
+
+/* moving around: he can only travel, open, search and lock */
+function travel(i, open) {
+  if (!inside || !rooms[i]) return;
+  const mine = run, name = rooms[i].name;
+  closeRoom(); closeFind(); closeView(); if (mode === "full") setMode("orb");
+  offered.add(i); go(i + 1);
+  if (open) setTimeout(() => { if (mine !== run || Math.round(T) !== i + 1) return; if (name === "BLACK BOX") { zoom = i; enterRoom(i); } else openRoom(name); }, 1800);
+}
+function offer(i) {
+  if (mode !== "orb" || panelOpen() || !rooms[i] || offered.has(i)) return;
+  offered.add(i); speak(`${rooms[i].name}. Shall I open it?`, () => travel(i, true));
+}
+const SAID = { code: "CODE LAB", "code lab": "CODE LAB", workshop: "WORKSHOP", print: "PRINT ROOM", "print room": "PRINT ROOM", apps: "APP BAY", "app bay": "APP BAY", cargo: "CARGO", "black box": "BLACK BOX", vault: "BLACK BOX", guest: "GUEST DOCK", "guest dock": "GUEST DOCK" };
+function command(said) {                            // works even when the phone script is off
+  const t = said.toLowerCase().replace(/^(hey |ok )?jarvis[,:]?\s*/, "").replace(/^(please |can you )/, "").replace(/( please)?[.!?]*$/, "");
+  if (/^lock( up| the site| it)?$/.test(t)) { leave(); return true; }
+  let m = t.match(/^(take me to|go to|open|show me|go)\s+(the |my )?(.+?)$/);
+  const name = m && (SAID[m[3]] || SAID[m[3].replace(/ room$/, "")]);
+  if (name) { const open = m[1] === "open" || m[1] === "show me"; travel(rooms.findIndex(r => r.name === name), open); speak(`${open ? "Opening" : "Taking you to"} ${name}.`); return true; }
+  m = t.match(/^(search|find)( for)?\s+([\w.-]+( [\w.-]+)?)$/);
+  if (m) { if (mode === "full") setMode("orb"); openFind(); $("sq").value = m[3]; return true; }
+  return false;
+}
+
 async function readChat() {
   const mine = talking; clearTimeout(poll);
   try {
@@ -1512,29 +1560,51 @@ async function readChat() {
     if (mine !== talking) return;
     const last = rows[rows.length - 1];
     if ((last?.id || 0) !== newest) {
-      newest = last?.id || 0; asked = Date.now();
+      const before = newest; newest = last?.id || 0; asked = Date.now();
       $("clist").textContent = "";
-      rows.forEach(m => { const li = document.createElement("li"); li.className = m.jarvis ? "him" : "me"; li.textContent = m.body; $("clist").append(li); });
+      rows.forEach(m => { const li = document.createElement("li"); li.className = m.jarvis ? "him" : "me"; li.textContent = m.jarvis ? m.body.replace(MARK, "") : m.body; $("clist").append(li); });
       $("clist").scrollTop = $("clist").scrollHeight;
+      if (before && last?.jarvis) {                 // only fresh replies speak or move him
+        speak(last.body.replace(MARK, "")); stir();
+        const [move] = last.body.matchAll(MARK);
+        if (move) travel(rooms.findIndex(x => FOLDERS[x.name] === move[2]), move[1] === "open");
+      }
     }
     chatSay(!last || last.jarvis ? "" : Date.now() - asked > 25000 ? "Jarvis is not answering. Is jarvis_web.py running on your phone?" : "Jarvis is thinking");
   } catch (e) { if (mine !== talking) return; chatSay(e === 404 ? "chat is not set up yet: run web.sql" : why(e)); }
-  poll = setTimeout(readChat, 2500);
+  poll = setTimeout(readChat, mode === "orb" && !$("cstat").textContent ? 5000 : 2500);
 }
 function openChat() {
   if (!token || me !== "gozt") return;
-  closeChat(); $("chat").classList.remove("off"); chatSay("reading"); activity(); readChat();
+  setMode("full"); activity(); readChat();
 }
-function closeChat() {
-  talking++; clearTimeout(poll); newest = 0;
-  $("chat").classList.add("off"); $("clist").textContent = $("cstat").textContent = ""; $("cq").value = "";
+function closeChat() {                              // lock: everything goes
+  talking++; clearTimeout(poll); clearTimeout(quiet); clearTimeout(hush); newest = 0; offered = new Set();
+  setMode("off"); $("clist").textContent = $("cstat").textContent = $("balloon").textContent = ""; $("cq").value = "";
 }
-$("jbtn").onclick = openChat; $("cx").onclick = closeChat;
-$("cq").addEventListener("input", () => activity());
+$("jbtn").onclick = openChat; $("cx").onclick = () => setMode("orb"); $("orb").onclick = () => { setMode("mini"); activity(); };
+$("pop").onclick = () => setMode(mode === "mini" ? "full" : "mini");
+$("cq").addEventListener("input", () => { activity(); stir(); });
+$("chat").addEventListener("pointerdown", () => { activity(); stir(); });
+let grip = null;
+const head = $("chat").querySelector("header"), box = $("chat").firstElementChild;
+head.addEventListener("pointerdown", e => {
+  if (mode !== "mini" || e.target.closest("button")) return;
+  const r = box.getBoundingClientRect(); grip = [e.clientX - r.left, e.clientY - r.top]; head.setPointerCapture(e.pointerId);
+});
+head.addEventListener("pointermove", e => {
+  if (!grip) return;
+  box.style.right = box.style.bottom = "auto";
+  box.style.left = clamp(e.clientX - grip[0], 6, Math.max(6, innerWidth - box.offsetWidth - 6)) + "px";
+  box.style.top = clamp(e.clientY - grip[1], 6, Math.max(6, innerHeight - box.offsetHeight - 6)) + "px";
+  stir();
+});
+head.addEventListener("pointerup", () => grip = null); head.addEventListener("pointercancel", () => grip = null);
 $("cform").addEventListener("submit", async e => {
   e.preventDefault();
   const body = $("cq").value.trim(); if (!body || me !== "gozt" || !token) return;
-  $("cq").value = ""; activity();
+  $("cq").value = ""; activity(); stir();
+  if (command(body)) return;
   try { const r = await post("chat", { body }); if (!r.ok) throw r.status; readChat(); }
   catch (e) { $("cq").value = body; chatSay(why(e)); }
 });

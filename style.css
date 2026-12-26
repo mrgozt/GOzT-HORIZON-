@@ -159,3 +159,18 @@ body.alarm input.refused::placeholder{color:#ff5a4d}
 #cstat{font-size:10px;letter-spacing:.15em;color:#d8b57a;min-height:14px}
 #cform{display:flex;gap:8px}
 #cq{flex:1;min-width:0;padding:11px 16px;border:1px solid #d8b57a55;border-radius:30px;font-size:16px;cursor:text;user-select:text;-webkit-user-select:text}
+
+/* Jarvis: floating window, bubble and speech */
+#chat.mini{background:none;padding:0;pointer-events:none;z-index:9}
+#chat.mini .sheet{position:fixed;right:10px;bottom:84px;width:min(270px,calc(100vw - 20px));height:min(350px,62vh);padding:12px;gap:8px;border-radius:24px;pointer-events:auto}
+#chat.mini header{cursor:move;touch-action:none}
+#chat.mini header button{padding:7px 9px;font-size:8px}
+#chat.mini #clist li{font-size:12px;padding:8px 11px}
+#chat.mini #cform button{padding:8px 10px}
+#orb{position:fixed;right:10px;top:60%;z-index:9;width:54px;height:54px;border-radius:50%;display:flex;align-items:center;justify-content:center;border:1px solid #d8b57a77;background:radial-gradient(circle at 32% 26%,#f3eee455,#d8b57a14 38%,#060505cc 72%);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);box-shadow:inset 0 -6px 14px #d8b57a33,0 8px 26px #000a;animation:float 5s ease-in-out infinite}
+#orb i{width:24px;height:24px;border-radius:50%;border:1px solid #d8b57a;border-top-color:#f3eee4;box-shadow:0 0 10px #d8b57a88,inset 0 0 8px #d8b57a66;animation:turn 6s linear infinite;position:relative}
+#orb i::after{content:"";position:absolute;inset:7px;border-radius:50%;background:#f3eee4;box-shadow:0 0 10px #d8b57a}
+#orb.news{box-shadow:0 0 26px #d8b57a,inset 0 -6px 14px #d8b57a55}
+#balloon{position:fixed;right:72px;top:60%;z-index:9;max-width:min(230px,calc(100vw - 92px));padding:11px 15px;border-radius:20px 20px 4px 20px;border:1px solid #d8b57a66;background:#0b0907ee;font:13px/1.5 system-ui,sans-serif;text-align:left;overflow-wrap:anywhere}
+body:has(#vault:not(.off)) :is(#orb,#balloon,#chat){visibility:hidden}
+@keyframes float{50%{translate:0 -7px}}

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>GOzT HORIZON</title>
 <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@200;400;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=13">
+<link rel="stylesheet" href="style.css?v=14">
 </head>
 <body>
 <canvas id="gl"></canvas>
@@ -60,7 +60,7 @@
 <button type="button" id="jbtn" class="off">JARVIS</button>
 <div id="chat" class="off">
   <div class="glass sheet">
-    <header><h4>JARVIS</h4><button type="button" id="cx">CLOSE</button></header>
+    <header><h4>JARVIS</h4><span><button type="button" id="pop">POP OUT</button><button type="button" id="cx">CLOSE</button></span></header>
     <ul id="clist"></ul>
     <p id="cstat" aria-live="polite"></p>
     <form id="cform" autocomplete="off">
@@ -69,6 +69,8 @@
     </form>
   </div>
 </div>
+<button type="button" id="orb" class="off" aria-label="Open Jarvis"><i></i></button>
+<button type="button" id="balloon" class="off" aria-live="polite"></button>
 <div id="find" class="off">
   <div class="glass sheet">
     <header><h4>SEARCH</h4><button type="button" id="sclose">CLOSE</button></header>
@@ -94,6 +96,6 @@
 
 <button id="lock" class="off">LOCK</button>
 <button id="mute">SOUND ON</button>
-<script src="script.js?v=13"></script>
+<script src="script.js?v=14"></script>
 </body>
 </html>
