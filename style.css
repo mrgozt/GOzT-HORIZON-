@@ -78,3 +78,12 @@ body.alarm input.refused::placeholder{color:#ff5a4d}
 #granted.show{animation:granted 2.2s ease}
 @keyframes granted{0%{opacity:0;scale:.8;filter:blur(8px)}15%,80%{opacity:1;scale:1;filter:none}100%{opacity:0}}
 @keyframes liquid{to{background-position:100% 0}}
+
+/* short landscape screens */
+@media (max-height:520px){
+#index{top:46px;transform:none}
+#index li{font-size:9px;padding:4px 0}
+#count{font-size:18px}
+#about{font-size:9px}
+#station{bottom:3vh;gap:4px}
+}
