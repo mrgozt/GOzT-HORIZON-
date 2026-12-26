@@ -34,7 +34,8 @@ const TURN = 1.9, DROP = 6, RC = 15, RP = 7, HY = 36;   // the spiral; the black
 let W = innerWidth, H = innerHeight;
 let inside = false, token = null, busy = false, charging = false, hover = false, drag = null;
 let P = 0, T = 0, vel = 0, anchor = 0, dir = 1, lastInput = 0, zoom = -1, zoomK = 0, spinOff = 0, pulse = 0, flash = 0, burst = 0;
-let raining = false, pull = 0, suck = 0, suckGoal = 0, fall = null, quality = 1, autoQ = true;
+let raining = false, pull = 0, suck = 0, suckGoal = 0, fall = null, quality = 1, autoQ = false;
+const opts = { fx: true, motion: true };
 const view = { dist: 34, goal: 15, size: 1, sizeGoal: 1, red: 0, yaw: 0, pitch: .16, power: 0, spin: 0 };
 const aim = { yaw: 0, pitch: .16, x: 0, y: 0 };
 const mouse = { x: W * .8, y: H * .25, last: -9e9 };
@@ -471,11 +472,11 @@ function resize() {
   fx.width = W; fx.height = H;
   rain = Array.from({ length: Math.ceil(W / 18) }, () => Math.random() * -H);
   if (!gl) return;
-  const k = Math.min(devicePixelRatio || 1, 2) * quality;
+  const k = Math.min(devicePixelRatio || 1, 2.5) * quality;
   const w = canvas.width = Math.max(2, Math.round(W * k)), h = canvas.height = Math.max(2, Math.round(H * k));
   if (RT) { [RT.scene, RT.hole, ...RT.soft, ...RT.bloom].forEach(t => { gl.deleteTexture(t.tex); gl.deleteFramebuffer(t.fbo); }); gl.deleteFramebuffer(RT.ms.fbo); RT.ms.buffers.forEach(b => gl.deleteRenderbuffer(b)); }
   const part = d => target(Math.max(1, w >> d), Math.max(1, h >> d));
-  RT = { ms: smoothTarget(w, h), scene: target(w, h), hole: target(Math.round(w * .75), Math.round(h * .75)), soft: [part(1), part(2), part(3)], bloom: [part(1), part(2), part(3), part(4), part(5)] };
+  RT = { ms: smoothTarget(w, h), scene: target(w, h), hole: target(w, h), soft: [part(1), part(2), part(3)], bloom: [part(1), part(2), part(3), part(4), part(5)] };
 }
 
 /* the names set into the glass: red = lettering, green = fine gold linework */
@@ -565,6 +566,7 @@ function moveCamera(t) {
   const f = norm(sub(look, eye)); let r = norm(cross(f, [0, 1, 0])), u = cross(r, f);
   const free = smooth((P - .5) * 2) * (1 - zoomK * .8);   // mouse look
   eye = add(eye, add(mul(r, aim.x * 2.4 * free), mul(u, -aim.y * 1.5 * free)));
+  if (!opts.motion) roll = 0;
   const c = Math.cos(roll), s = Math.sin(roll), F = norm(sub(look, eye));
   r = norm(cross(F, [0, 1, 0])); u = cross(r, F);
   [r, u] = [add(mul(r, c), mul(u, s)), add(mul(u, c), mul(r, -s))];
@@ -670,6 +672,7 @@ function sculpture(shape, c, face, t) {
   }
 }
 function points(values, count) {
+  if (!opts.fx) return;
   set(G.points, { center: [0, 0, 0], face: 0, mirror: 0, ...values });
   gl.drawArrays(gl.POINTS, 0, Math.min(G.count, Math.round(count)));
 }
@@ -748,7 +751,7 @@ function draw(t, speed) {
   for (let i = RT.bloom.length - 1; i > 0; i--) { const small = RT.bloom[i]; into(RT.bloom[i - 1]); texture(0, small.tex); set(G.up, { texel: [1 / small.w, 1 / small.h] }); full(); }
   gl.disable(gl.BLEND);
   into(null); texture(0, RT.scene.tex); texture(1, RT.bloom[0].tex);
-  use(G.compose, { scene: 0, glow: 1, time: t % 100, amount: .52, aberr: .0025 + warp * .03, flash: clamp(flash), pull, centre: holeOnScreen() });
+  use(G.compose, { scene: 0, glow: 1, time: t % 100, amount: opts.fx ? .52 : .12, aberr: .0025 + warp * .03, flash: clamp(flash), pull, centre: holeOnScreen() });
   full();
 }
 
@@ -854,7 +857,7 @@ function frame(ms) {
   view.size += (view.sizeGoal - view.size) * Math.min(1, dt * 3);
   view.power += ((charging ? 1 : hover ? .3 : 0) - view.power) * Math.min(1, dt * 2.5);
   view.spin += dt * (pull * 7 + (inside ? 2.6 : 1.4 + view.power * 6));
-  const drift = inside ? Math.sin(t / 7) * .45 : 0;
+  const drift = inside && opts.motion ? Math.sin(t / 7) * .45 : 0;
   view.yaw += (aim.yaw + aim.x * .25 + drift - view.yaw) * Math.min(1, dt * 3);
   view.pitch += (aim.pitch + aim.y * .14 - view.pitch) * Math.min(1, dt * 3);
   zoomK += ((zoom >= 0 ? 1 : 0) - zoomK) * Math.min(1, dt * 4);
@@ -940,10 +943,10 @@ function release() {
   clearTimeout(holdTimer); charging = false; core.classList.remove("holding");
   if (gate.classList.contains("off") && !token) view.goal = 15;
 }
-function pointAt(e) { mouse.x = e.clientX; mouse.y = e.clientY; mouse.last = performance.now() / 1000; aim.x = e.clientX / W - .5; aim.y = e.clientY / H - .5; }
+function pointAt(e) { mouse.x = e.clientX; mouse.y = e.clientY; mouse.last = performance.now() / 1000; if (opts.motion) { aim.x = e.clientX / W - .5; aim.y = e.clientY / H - .5; } }
 addEventListener("pointerdown", e => {
   sound(); pointAt(e); activity();
-  if (e.button === 2 || e.target.closest("input, li, button:not(#core), #vault")) return;
+  if (e.button === 2 || e.target.closest("input, li, button:not(#core), #vault, #room")) return;
   drag = { x: e.clientX, y: e.clientY, yaw: aim.yaw, pitch: aim.pitch, T: Math.round(T), spin: spinOff, moved: false, axis: "" };
   if (e.target === core) press();
 });
@@ -968,14 +971,16 @@ addEventListener("pointerup", e => {
   drag = null; release();
 });
 addEventListener("pointercancel", () => { drag = null; release(); });
-addEventListener("contextmenu", e => { e.preventDefault(); if (zoom >= 0) zoom = -1; else if (inside) go(Math.round(T) - 1); });
+addEventListener("contextmenu", e => { e.preventDefault(); if (panelOpen()) return; if (zoom >= 0) zoom = -1; else if (inside) go(Math.round(T) - 1); });
 addEventListener("wheel", e => {
-  e.preventDefault(); activity(); if (!inside || vaultOpen()) return;
+  activity(); if (panelOpen()) return;          // let the file list scroll
+  e.preventDefault(); if (!inside || vaultOpen()) return;
   if (zoom >= 0) { zoom = -1; lastInput = performance.now(); anchor = Math.round(T); return; }
   nudge(clamp(e.deltaY * (e.deltaMode ? 33 : 1), -110, 110) * .0028);
 }, { passive: false });
 addEventListener("keydown", e => {
   activity();
+  if (panelOpen()) { if (e.key === "Escape") closeRoom(); return; }
   if (vaultOpen()) { if (e.key === "Escape") closeVault(); return; }
   if (e.key === "Escape") { if (zoom >= 0) zoom = -1; else leave(); return; }
   if (inside && ["ArrowDown", "PageDown", "ArrowRight"].includes(e.key)) go(Math.round(T) + 1);
@@ -1073,10 +1078,10 @@ function calmBox(box) { box.placeholder = box.dataset.hint; box.classList.remove
 document.querySelectorAll("input").forEach(box => { box.dataset.hint = box.placeholder; box.addEventListener("input", () => calmBox(box)); });
 function granted() { const g = $("granted"); g.classList.remove("show"); void g.offsetWidth; g.classList.add("show"); }
 function closeVault() { $("vault").classList.add("off"); ["vkey", "vkey2"].forEach(id => { $(id).value = ""; calmBox($(id)); }); }
-const openNote = () => $("note").textContent = "BLACK BOX · open · empty for now · uploads are next";
+const openNote = () => openRoom("BLACK BOX");
 async function enterRoom(i) {
   const room = rooms[i].name, note = $("note"), mine = run;
-  if (room !== "BLACK BOX") return note.textContent = room + " · empty for now · uploads are next";
+  if (room !== "BLACK BOX") { note.textContent = ""; return setTimeout(() => { if (mine === run && zoom === i) openRoom(room); }, 500); }
   if (rooms.length !== ROOMS.length) return note.textContent = "private vault · locked · owner only";
   if (vaultKey) return openNote();
   note.textContent = "private vault · checking";
@@ -1116,10 +1121,192 @@ $("vform").addEventListener("submit", async e => {
   } finally { vaultBusy = false; }
 });
 
+/* ---------- files ----------
+   Supabase rules are the real lock: only the owner can delete; friends can only add to guest/.
+   BLACK BOX names and contents are encrypted here, before they leave the device. */
+const FOLDERS = { "CODE LAB": "code", "WORKSHOP": "workshop", "PRINT ROOM": "print", "APP BAY": "apps", "CARGO": "cargo", "BLACK BOX": "box", "GUEST DOCK": "guest" };
+const MAX = 100 * 1024 * 1024, PART = 45 * 1024 * 1024;   // the free plan takes 50 MB per object
+const STORE = SUPABASE_URL + "/storage/v1/object";
+let me = "", folder = "", files = [], sending = null, listing = 0;
+const auth = more => ({ apikey: SUPABASE_KEY, Authorization: "Bearer " + token, ...more });
+const panelOpen = () => !$("room").classList.contains("off");
+const say = text => $("rstat").textContent = text;
+const why = e => e === 401 || e === 403 ? "not allowed, or session ended. lock and sign in again" : e === 409 ? "already there" : e === 413 ? "too large" : typeof e === "number" ? "storage error " + e : "no connection";
+const pack = bytes => { let s = ""; bytes.forEach(b => s += String.fromCharCode(b)); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
+const unpack = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
+const sizeText = n => n < 1024 ? n + " B" : n < 1048576 ? (n / 1024).toFixed(1) + " KB" : (n / 1048576).toFixed(1) + " MB";
+async function seal12(key, data, aad) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  return new Blob([iv, await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: new TextEncoder().encode(aad) }, key, data)]);
+}
+const open12 = (key, buf, aad) => crypto.subtle.decrypt({ name: "AES-GCM", iv: buf.slice(0, 12), additionalData: new TextEncoder().encode(aad) }, key, buf.slice(12));
+
+async function loadFiles() {
+  const mine = ++listing, where = folder, key = vaultKey;
+  files = []; draw_files(); say("reading");
+  try {
+    const all = [];
+    for (let offset = 0; ; offset += 1000) {
+      const r = await fetch(STORE + "/list/vault", { method: "POST", headers: auth({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ prefix: where, limit: 1000, offset }) });
+      if (!r.ok) throw r.status;
+      const rows = await r.json(); all.push(...rows); if (rows.length < 1000) break;
+    }
+    const groups = new Map();
+    all.filter(o => o.id).forEach(o => {
+      const m = o.name.match(/^([a-z0-9]+)\.(\d+)\.([1-9]\d?)\.([\w-]+)$/);
+      const [id, i, n, label] = m ? [m[1], +m[2], +m[3], m[4]] : [o.name, 0, 1, ""];
+      const f = groups.get(id) || { id, n, label, raw: o.name, parts: [], size: 0, at: o.created_at || "" };
+      f.parts[i] = where + "/" + o.name; f.size += o.metadata?.size || 0; groups.set(id, f);
+    });
+    const found = [...groups.values()];
+    for (const f of found) {
+      try {
+        const bytes = unpack(f.label);
+        f.name = new TextDecoder().decode(where === "box" ? await open12(key, bytes, f.id) : bytes) || f.raw;
+      } catch { f.name = where === "box" ? "unreadable file" : f.raw; }
+      f.whole = f.parts.filter(Boolean).length === f.n;
+      if (where === "box") f.size = Math.max(0, f.size - 28 * f.parts.filter(Boolean).length);
+    }
+    if (mine !== listing) return;
+    files = found.sort((a, b) => b.at.localeCompare(a.at)); say(""); draw_files();
+  } catch (e) { if (mine === listing) say(why(e)); }
+}
+
+function button(text, act, cls = "") { const b = document.createElement("button"); b.type = "button"; b.textContent = text; b.className = cls; if (act) b.onclick = act; return b; }
+function draw_files() {
+  const list = $("flist"), want = $("rsearch").value.trim().toLowerCase();
+  list.textContent = "";
+  const shown = files.filter(f => f.name.toLowerCase().includes(want));
+  shown.forEach(f => {
+    const li = document.createElement("li"), info = document.createElement("div"), acts = document.createElement("span");
+    const name = document.createElement("b"), meta = document.createElement("small");
+    name.textContent = f.name; meta.textContent = sizeText(f.size) + (f.whole ? "" : " · incomplete");
+    info.append(name, meta); li.append(info, acts);
+    const normal = () => {
+      acts.textContent = "";
+      if (f.whole) acts.append(button("GET", () => download(f)));
+      if (me !== "gozt") return;                      // only the owner ever sees delete
+      const del = button("HOLD TO DELETE", null, "hold"); let timer;
+      const stop = () => { clearTimeout(timer); del.classList.remove("holding"); };
+      const start = () => { stop(); del.classList.add("holding"); timer = setTimeout(ask, 900); };
+      del.onpointerdown = start; del.onpointerup = del.onpointerleave = del.onpointercancel = stop;
+      del.onkeydown = e => { if ((e.key === "Enter" || e.key === " ") && !e.repeat) start(); }; del.onkeyup = stop;
+      acts.append(del);
+    };
+    const ask = () => {
+      acts.textContent = ""; meta.textContent = "delete forever?";
+      acts.append(button("YES, DELETE", () => remove(f), "danger"), button("CANCEL", draw_files));
+    };
+    normal(); list.append(li);
+  });
+  if (!shown.length) { const li = document.createElement("li"); li.className = "empty"; li.textContent = files.length ? "nothing matches" : "no files here yet"; list.append(li); }
+}
+
+async function erase(paths) {
+  const r = await fetch(STORE + "/vault", { method: "DELETE", headers: auth({ "Content-Type": "application/json" }), body: JSON.stringify({ prefixes: paths }) });
+  if (!r.ok) throw r.status;
+  if (!(await r.json()).length) throw 403;
+}
+async function remove(f) {
+  if (me !== "gozt") return;
+  say("deleting"); activity();
+  try { await erase(f.parts.filter(Boolean)); await loadFiles(); say("deleted"); } catch (e) { say(why(e)); }
+}
+
+async function download(f) {
+  const key = vaultKey, secret = folder === "box", mine = run;
+  try {
+    const pieces = [];
+    for (let i = 0; i < f.n; i++) {
+      say(`downloading ${f.name} · ${i + 1}/${f.n}`); activity();
+      const r = await fetch(STORE + "/authenticated/vault/" + f.parts[i], { headers: auth() });
+      if (!r.ok) throw r.status;
+      const buf = await r.arrayBuffer();
+      pieces.push(secret ? await open12(key, buf, `${f.id}.${i}.${f.n}`) : buf);
+      if (mine !== run) return;
+    }
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(pieces, { type: "application/octet-stream" }));
+    a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    say("saved to your downloads");
+  } catch (e) { say(why(e)); }
+}
+
+function send(path, body, progress) {
+  return new Promise((ok, no) => {
+    const x = sending = new XMLHttpRequest();
+    x.open("POST", STORE + "/vault/" + path);
+    Object.entries(auth({ "Content-Type": "application/octet-stream" })).forEach(([k, v]) => x.setRequestHeader(k, v));
+    x.upload.onprogress = e => { activity(); progress(e.loaded / (e.total || 1)); };
+    x.onload = () => x.status < 300 ? ok() : no(+(x.response?.match(/"statusCode":"?(\d{3})/)?.[1] || x.status));
+    x.onerror = x.onabort = () => no("net");
+    x.send(body);
+  });
+}
+let uploading = false;
+async function upload(list) {
+  if (uploading || !list.length) return;
+  const where = folder, key = vaultKey, mine = run;
+  if (me !== "gozt" && where !== "guest") return;
+  uploading = true; $("rup").disabled = true;
+  let done = 0, problem = "";
+  for (const file of list) {
+    if (mine !== run) break;
+    if (file.size > MAX) { problem = file.name + " is over 100 MB"; continue; }
+    const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 7), n = Math.max(1, Math.ceil(file.size / PART));
+    const dot = file.name.lastIndexOf("."), ext = dot > 0 ? file.name.slice(dot).slice(0, 16) : "";
+    const short = file.name.length > 120 ? file.name.slice(0, 120 - ext.length) + ext : file.name;
+    const sent = [];
+    try {
+      let label = new TextEncoder().encode(short);
+      if (where === "box") label = new Uint8Array(await (await seal12(key, label, id)).arrayBuffer());
+      for (let i = 0; i < n; i++) {
+        if (mine !== run) break;
+        let body = file.slice(i * PART, (i + 1) * PART);
+        if (where === "box") body = await seal12(key, await body.arrayBuffer(), `${id}.${i}.${n}`);
+        const path = `${where}/${id}.${i}.${n}.${pack(label)}`;
+        await send(path, body, f => { if (mine === run) say(`uploading ${short} · ${Math.round((i + f) / n * 100)}%`); });
+        sent.push(path);
+      }
+      if (sent.length === n) done++;
+    } catch (e) {
+      problem = short + ": " + why(e);
+      if (me === "gozt" && sent.length && mine === run) erase(sent).catch(() => {});
+    }
+  }
+  uploading = false; sending = null; $("rup").disabled = false; $("rfile").value = "";
+  if (mine !== run) return;
+  if (panelOpen() && folder === where) await loadFiles();
+  say(problem || `${done} file${done === 1 ? "" : "s"} uploaded`);
+}
+
+function openRoom(name) {
+  if (!token) return;
+  folder = FOLDERS[name];
+  $("rname").textContent = name; $("rsearch").value = ""; $("note").textContent = "";
+  $("rup").hidden = me !== "gozt" && folder !== "guest";
+  $("room").classList.remove("off");
+  loadFiles();
+}
+function closeRoom() { $("room").classList.add("off"); listing++; zoom = -1; }
+$("rclose").onclick = closeRoom;
+$("rsearch").addEventListener("input", () => { draw_files(); activity(); });
+$("rup").onclick = () => $("rfile").click();
+$("rfile").addEventListener("change", () => upload([...$("rfile").files]));
+$("flist").addEventListener("scroll", () => activity());
+
+/* ---------- toggles ---------- */
+[["tfx", "fx"], ["tmo", "motion"]].forEach(([id, k]) => {
+  try { opts[k] = localStorage.getItem("opt-" + k) !== "0"; } catch {}
+  const b = $(id), show = () => b.setAttribute("aria-checked", opts[k]);
+  b.onclick = () => { opts[k] = !opts[k]; show(); if (!opts.motion) aim.x = aim.y = 0; try { localStorage.setItem("opt-" + k, opts[k] ? "1" : "0"); } catch {} };
+  show();
+});
+
 /* ---------- welcome ---------- */
 let run = 0, idle;
 async function enter(name, access) {
-  token = access; fails = 0; calmBox(keyBox); const mine = ++run;
+  token = access; me = name; fails = 0; calmBox(keyBox); const mine = ++run;
   msg.textContent = ""; gate.classList.add("off"); hint.classList.add("off"); core.classList.add("off");
   setRooms(name); portal(); granted();
   await wait(700); if (mine !== run) return;
@@ -1138,7 +1325,7 @@ function leave() {
   if (token) fetch(SUPABASE_URL + "/auth/v1/logout?scope=local", { method: "POST",
     headers: { apikey: SUPABASE_KEY, Authorization: "Bearer " + token } }).catch(() => {});
   if (inside) flash = 1;
-  token = null; run++; vaultKey = null; closeVault(); dive = null; $("veil").classList.remove("on"); suckGoal = 0; fall = null; $("welcome").classList.remove("show"); busy = false; inside = false; zoom = -1; zoomK = 0; clearTimeout(idle);
+  token = null; run++; vaultKey = null; closeVault(); closeRoom(); sending?.abort(); files = []; $("flist").textContent = ""; dive = null; $("veil").classList.remove("on"); suckGoal = 0; fall = null; $("welcome").classList.remove("show"); busy = false; inside = false; zoom = -1; zoomK = 0; clearTimeout(idle);
   P = T = vel = anchor = 0; view.goal = 15; aim.yaw = 0; aim.pitch = .16; keyBox.value = "";
   gate.classList.add("off"); $("lock").classList.add("off"); core.classList.remove("off"); hint.classList.remove("off");
 }

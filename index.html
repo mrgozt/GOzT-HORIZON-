@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>GOzT HORIZON</title>
 <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@200;400;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=10">
+<link rel="stylesheet" href="style.css?v=11">
 </head>
 <body>
 <canvas id="gl"></canvas>
@@ -45,11 +45,25 @@
     <button type="button" id="vclose">CLOSE</button>
   </form>
 </div>
+<div id="room" class="off">
+  <div id="rbox" class="glass">
+    <header><h4 id="rname"></h4><button type="button" id="rclose">CLOSE</button></header>
+    <input id="rsearch" type="text" placeholder="search this room" autocomplete="off" spellcheck="false" aria-label="Search files">
+    <ul id="flist"></ul>
+    <p id="rstat" aria-live="polite"></p>
+    <button type="button" id="rup">UPLOAD FILES</button>
+    <input id="rfile" type="file" multiple hidden>
+  </div>
+</div>
+<div id="toggles">
+  <button type="button" id="tfx" role="switch">EFFECTS<i></i></button>
+  <button type="button" id="tmo" role="switch">MOTION<i></i></button>
+</div>
 <div id="veil"></div>
 <div id="granted" class="glass" role="status">ACCESS GRANTED</div>
 
 <button id="lock" class="off">LOCK</button>
 <button id="mute">SOUND ON</button>
-<script src="script.js?v=10"></script>
+<script src="script.js?v=11"></script>
 </body>
 </html>
