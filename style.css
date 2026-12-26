@@ -122,7 +122,7 @@ body.alarm input.refused::placeholder{color:#ff5a4d}
 
 /* search, preview, drop and progress */
 #seek{position:fixed;left:50%;top:14px;translate:-50% 0;z-index:6;padding:8px 16px;font-size:9px;letter-spacing:.3em;border:1px solid #d8b57a55;border-radius:30px;background:#060505aa}
-#find,#view{position:fixed;inset:0;z-index:7;display:flex;align-items:center;justify-content:center;background:#000a;padding:calc(52px + env(safe-area-inset-top,0px)) 12px calc(14px + env(safe-area-inset-bottom,0px))}
+#find,#view,#chat{position:fixed;inset:0;z-index:7;display:flex;align-items:center;justify-content:center;background:#000a;padding:calc(52px + env(safe-area-inset-top,0px)) 12px calc(14px + env(safe-area-inset-bottom,0px))}
 #view{z-index:8}
 .sheet{width:min(100%,760px);height:100%;border-radius:28px;padding:18px;display:flex;flex-direction:column;gap:12px;background-color:#060505e6}
 .sheet header{display:flex;justify-content:space-between;align-items:center;gap:10px}
@@ -148,3 +148,14 @@ body.alarm input.refused::placeholder{color:#ff5a4d}
 
 /* keep the switches clear of the scroll hint on phones */
 @media (max-width:700px){#cue{margin-bottom:64px;letter-spacing:.35em}}
+
+#seek:has(~ #jbtn:not(.off)){translate:calc(-100% - 17px) 0}
+#jbtn{position:fixed;left:50%;top:14px;translate:-11px 0;z-index:6;padding:8px 12px;font-size:9px;letter-spacing:.3em;border:1px solid #d8b57a55;border-radius:30px;background:#060505aa;color:#d8b57a}
+#jbtn.off,#chat.off{display:none}
+#clist{flex:1;min-height:0;overflow-y:auto;list-style:none;display:flex;flex-direction:column;gap:10px;overscroll-behavior:contain;touch-action:pan-y}
+#clist li{max-width:85%;padding:11px 15px;border-radius:20px;font:14px/1.5 system-ui,sans-serif;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text;border:1px solid #d8b57a44}
+#clist .me{align-self:flex-end;background:#d8b57a22}
+#clist .him{align-self:flex-start;background:#f3eee40f}
+#cstat{font-size:10px;letter-spacing:.15em;color:#d8b57a;min-height:14px}
+#cform{display:flex;gap:8px}
+#cq{flex:1;min-width:0;padding:11px 16px;border:1px solid #d8b57a55;border-radius:30px;font-size:16px;cursor:text;user-select:text;-webkit-user-select:text}

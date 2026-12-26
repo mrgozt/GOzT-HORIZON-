@@ -981,7 +981,7 @@ addEventListener("wheel", e => {
 }, { passive: false });
 addEventListener("keydown", e => {
   activity();
-  if (panelOpen()) { if (e.key === "Escape") isOpen("view") ? closeView() : isOpen("find") ? closeFind() : closeRoom(); return; }
+  if (panelOpen()) { if (e.key === "Escape") isOpen("view") ? closeView() : isOpen("find") ? closeFind() : isOpen("chat") ? closeChat() : closeRoom(); return; }
   if (vaultOpen()) { if (e.key === "Escape") closeVault(); return; }
   if (e.key === "Escape") { if (zoom >= 0) zoom = -1; else leave(); return; }
   if (inside && ["ArrowDown", "PageDown", "ArrowRight"].includes(e.key)) go(Math.round(T) + 1);
@@ -1131,7 +1131,7 @@ const STORE = SUPABASE_URL + "/storage/v1/object";
 let me = "", folder = "", files = [], sending = null, listing = 0;
 const auth = more => ({ apikey: SUPABASE_KEY, Authorization: "Bearer " + token, ...more });
 const isOpen = id => !$(id).classList.contains("off");
-const panelOpen = () => isOpen("room") || isOpen("view") || isOpen("find");
+const panelOpen = () => isOpen("room") || isOpen("view") || isOpen("find") || isOpen("chat");
 const say = text => $("rstat").textContent = text;
 const why = e => e === 401 || e === 403 ? "not allowed, or session ended. lock and sign in again" : e === 409 ? "already there" : e === 413 ? "too large" : typeof e === "number" ? "storage error " + e : "no connection";
 const pack = bytes => { let s = ""; bytes.forEach(b => s += String.fromCharCode(b)); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
@@ -1235,6 +1235,7 @@ async function download(f, say = text => $("rstat").textContent = text) {
     }
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(pieces, { type: "application/octet-stream" }));
     a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    logUse("download", f);
     say("saved to your downloads");
   } catch (e) { say(why(e)); }
 }
@@ -1316,6 +1317,7 @@ $("flist").addEventListener("scroll", () => activity());
 let run = 0, idle;
 async function enter(name, access) {
   token = access; me = name; fails = 0; calmBox(keyBox); const mine = ++run;
+  post("history", { action: "visit", room: "site", name: "signed in" }).catch(() => {});
   msg.textContent = ""; gate.classList.add("off"); hint.classList.add("off"); core.classList.add("off");
   setRooms(name); portal(); granted();
   await wait(700); if (mine !== run) return;
@@ -1324,7 +1326,7 @@ async function enter(name, access) {
   $("veil").classList.add("on");
   await wait(600); if (mine !== run) return;
   dive = null; suck = suckGoal = 0; view.dist = 25; view.goal = 19; aim.pitch = .2;   // moved while the screen is dark
-  P = T = vel = anchor = 0; inside = true; $("lock").classList.remove("off"); $("seek").classList.remove("off"); activity();
+  P = T = vel = anchor = 0; inside = true; $("lock").classList.remove("off"); $("seek").classList.remove("off"); $("jbtn").classList.toggle("off", me !== "gozt"); activity();
   $("veil").classList.remove("on");
   $("cue").textContent = laptop ? "scroll to fall in" : "swipe up to fall in";
   $("welcome").innerHTML = `<small>${name === "gozt" ? "Welcome back" : "Welcome"}</small><b>${name === "gozt" ? "GOzT" : name[0].toUpperCase() + name.slice(1)}</b>`;
@@ -1336,7 +1338,7 @@ function leave() {
   if (inside) flash = 1;
   token = null; run++; vaultKey = null; closeVault(); closeRoom(); sending?.abort(); files = []; $("flist").textContent = ""; wipe(); dive = null; $("veil").classList.remove("on"); suckGoal = 0; fall = null; $("welcome").classList.remove("show"); busy = false; inside = false; zoom = -1; zoomK = 0; clearTimeout(idle);
   P = T = vel = anchor = 0; view.goal = 15; aim.yaw = 0; aim.pitch = .16; keyBox.value = "";
-  gate.classList.add("off"); $("lock").classList.add("off"); $("seek").classList.add("off"); core.classList.remove("off"); hint.classList.remove("off");
+  gate.classList.add("off"); $("lock").classList.add("off"); $("seek").classList.add("off"); $("jbtn").classList.add("off"); core.classList.remove("off"); hint.classList.remove("off");
 }
 $("lock").onclick = leave;
 function activity() {                             // auto-lock after 5 quiet minutes
@@ -1379,6 +1381,7 @@ async function preview(f) {
       $("vtext").textContent = new TextDecoder().decode(data);       // textContent: never parsed as HTML
       $("vtext").hidden = $("vcopy").hidden = false; tell("");
     } else { $("vgl").hidden = false; showSTL(data); tell("drag to rotate · pinch or scroll to zoom"); }
+    logUse("view", f);
   } catch (e) { tell(typeof e === "number" ? why(e) : "could not preview this file"); }
 }
 function closeView() {
@@ -1474,7 +1477,7 @@ async function openFind() {
 function closeFind() { finding++; found = []; $("find").classList.add("off"); $("sq").value = $("sstat").textContent = ""; $("slist").textContent = ""; }
 
 function bar(part) { $("bar").hidden = part === null; $("bar").firstChild.style.width = (part || 0) * 100 + "%"; }
-function wipe() { closeView(); closeFind(); $("rsearch").value = ""; bar(null); }
+function wipe() { closeView(); closeFind(); closeChat(); $("rsearch").value = ""; bar(null); }
 
 $("seek").onclick = openFind; $("sclose").onclick = closeFind; $("vx").onclick = closeView;
 $("sq").addEventListener("input", () => { drawFound(); activity(); });
@@ -1490,3 +1493,48 @@ const dropOk = e => e.target.closest?.("#rbox") && !isOpen("view") && !$("rup").
   if (ok && type === "drop") { activity(); upload([...e.dataTransfer.files]); }
 }));
 addEventListener("dragleave", e => { if (!e.relatedTarget) $("rbox").classList.remove("over"); });
+
+/* ---------- history and the Jarvis chat (owner only; the database enforces it) ---------- */
+const REST = SUPABASE_URL + "/rest/v1/";
+const post = (table, row) => fetch(REST + table, { method: "POST",
+  headers: auth({ "Content-Type": "application/json", Prefer: "return=minimal" }), body: JSON.stringify(row) });
+function logUse(action, f) {                       // uploads and deletes are logged by the database itself
+  post("history", { action, room: f.where, name: f.where === "box" ? "private file" : f.name.slice(0, 200) }).catch(() => {});
+}
+let talking = 0, poll, newest = 0, asked = 0;
+const chatSay = text => $("cstat").textContent = text;
+async function readChat() {
+  const mine = talking; clearTimeout(poll);
+  try {
+    const r = await fetch(REST + "chat?select=id,jarvis,body&order=id.desc&limit=60", { headers: auth() });
+    if (!r.ok) throw r.status;
+    const rows = (await r.json()).reverse();
+    if (mine !== talking) return;
+    const last = rows[rows.length - 1];
+    if ((last?.id || 0) !== newest) {
+      newest = last?.id || 0; asked = Date.now();
+      $("clist").textContent = "";
+      rows.forEach(m => { const li = document.createElement("li"); li.className = m.jarvis ? "him" : "me"; li.textContent = m.body; $("clist").append(li); });
+      $("clist").scrollTop = $("clist").scrollHeight;
+    }
+    chatSay(!last || last.jarvis ? "" : Date.now() - asked > 25000 ? "Jarvis is not answering. Is jarvis_web.py running on your phone?" : "Jarvis is thinking");
+  } catch (e) { if (mine !== talking) return; chatSay(e === 404 ? "chat is not set up yet: run web.sql" : why(e)); }
+  poll = setTimeout(readChat, 2500);
+}
+function openChat() {
+  if (!token || me !== "gozt") return;
+  closeChat(); $("chat").classList.remove("off"); chatSay("reading"); activity(); readChat();
+}
+function closeChat() {
+  talking++; clearTimeout(poll); newest = 0;
+  $("chat").classList.add("off"); $("clist").textContent = $("cstat").textContent = ""; $("cq").value = "";
+}
+$("jbtn").onclick = openChat; $("cx").onclick = closeChat;
+$("cq").addEventListener("input", () => activity());
+$("cform").addEventListener("submit", async e => {
+  e.preventDefault();
+  const body = $("cq").value.trim(); if (!body || me !== "gozt" || !token) return;
+  $("cq").value = ""; activity();
+  try { const r = await post("chat", { body }); if (!r.ok) throw r.status; readChat(); }
+  catch (e) { $("cq").value = body; chatSay(why(e)); }
+});
