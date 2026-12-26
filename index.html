@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>GOzT HORIZON</title>
 <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@200;400;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="style.css?v=9">
 </head>
 <body>
 <canvas id="gl"></canvas>
@@ -35,8 +35,21 @@
 <h5 id="finale">GOzT<br>HORIZON</h5>
 <p id="note"></p>
 
+<div id="vault" class="off">
+  <form id="vform" class="glass" autocomplete="off">
+    <h4>BLACK BOX</h4>
+    <p id="vsub"></p>
+    <input id="vkey" type="password" placeholder="vault passkey" autocomplete="new-password" spellcheck="false" aria-label="Vault passkey">
+    <input id="vkey2" type="password" placeholder="repeat passkey" autocomplete="new-password" spellcheck="false" aria-label="Repeat vault passkey">
+    <button type="submit">OPEN</button>
+    <button type="button" id="vclose">CLOSE</button>
+  </form>
+</div>
+<div id="veil"></div>
+<div id="granted" class="glass" role="status">ACCESS GRANTED</div>
+
 <button id="lock" class="off">LOCK</button>
 <button id="mute">SOUND ON</button>
-<script src="script.js?v=7"></script>
+<script src="script.js?v=9"></script>
 </body>
 </html>

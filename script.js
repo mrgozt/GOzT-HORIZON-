@@ -24,8 +24,9 @@ const ROOMS = [
   { name: "PRINT ROOM", sub: "3D print files" },
   { name: "APP BAY", sub: "apk files" },
   { name: "CARGO", sub: "everything else" },
-  { name: "GUEST DOCK", sub: "shared with friends" }
-].map((r, shape) => ({ ...r, shape, color: GOLD }));
+  { name: "BLACK BOX", sub: "private vault", shape: 6 },
+  { name: "GUEST DOCK", shape: 5, sub: "shared with friends" }
+].map((r, i) => ({ ...r, shape: r.shape ?? i, color: GOLD }));
 let rooms = ROOMS;
 const TURN = 1.9, DROP = 6, RC = 15, RP = 7, HY = 36;   // the spiral; the black hole hangs at height HY
 
@@ -500,7 +501,8 @@ function makeLabels() {
     let size = 320; x.font = font(800, size);
     const wide = Math.max(...words.map(w => x.measureText(w).width));
     if (wide > 1650) x.font = font(800, size *= 1650 / wide);
-    words.forEach((w, n) => x.fillText(w, 1024, 640 + (n - (words.length - 1) / 2) * size * 1.08));
+    if (room.name === "BLACK BOX") { x.strokeStyle = "rgb(255,0,0)"; x.lineWidth = 12; x.beginPath(); x.arc(1024, 292, 26, Math.PI, 0); x.stroke(); x.fillRect(984, 292, 80, 56); }
+    words.forEach((w, n) => x.fillText(w, 1024, (room.name === "BLACK BOX" ? 670 : 640) + (n - (words.length - 1) / 2) * size * 1.08));
     x.font = font(400, 54); x.fillText(room.sub.toUpperCase().split("").join("\u2009"), 1024, 1020);
     const t = gl.createTexture(); texture(1, t);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
@@ -615,6 +617,16 @@ const ball = (p, r, base) => solid(G.ball, basis([r, 0, 0], [0, r, 0], [0, 0, r]
 /* one solid sculpture per room, all of them always standing there */
 function sculpture(shape, c, face, t) {
   const place = v => add(c, spinY(v, face));
+  if (shape === 6) {                               // black box: a sealed cube with a shackle that lifts when open
+    const turn = v => add(c, spinY(spinX(v, .42), t * .22)), lift = vaultKey ? .55 : 0;
+    const q = Array.from({ length: 8 }, (_, i) => turn([i & 1 ? 1.35 : -1.35, i & 2 ? 1.05 : -1.65, i & 4 ? 1.35 : -1.35]));
+    q.forEach((p, i) => { ball(p, .16, IVORY); [1, 2, 4].forEach(b => { if (!(i & b)) rod(p, q[i | b], .09, GOLD); }); });
+    ball(turn([0, -.3, 0]), 1.05, ONYX);
+    const arc = Array.from({ length: 9 }, (_, i) => turn([-Math.cos(i * Math.PI / 8) * .8, 1.7 + lift + Math.sin(i * Math.PI / 8) * .8, 0]));
+    arc.slice(1).forEach((p, i) => rod(arc[i], p, .13, GOLD));
+    rod(turn([-.8, 1.05, 0]), arc[0], .13, GOLD); rod(turn([.8, 1.05 + lift, 0]), arc[8], .13, GOLD);
+    return;
+  }
   if (shape === 0) {                               // code lab: a turning four-dimensional cube
     const P4 = Array.from({ length: 16 }, (_, i) => {
       let [x, y, z, w] = [1, 2, 4, 8].map(b => i & b ? 1 : -1);
@@ -794,7 +806,7 @@ function hud() {
   }
 }
 function setRooms(name) {
-  rooms = name === "gozt" ? ROOMS : ROOMS.slice(-1);
+  rooms = name === "gozt" ? ROOMS : ROOMS.slice(-2);   // friends see the locked vault and their dock
   shown = -1; $("index").textContent = "";
   rooms.forEach((room, i) => {
     const li = document.createElement("li"); li.textContent = room.name;
@@ -835,6 +847,7 @@ function frame(ms) {
   } else fall = null;
   const speed = Math.abs(vel);
   suck += (suckGoal - suck) * Math.min(1, dt * (suckGoal ? 1.3 : 1.8));
+  if (dive) { dive.k = Math.min(1, dive.k + dt / 2.2); view.dist = view.goal = mix(dive.from, 2.5, dive.k * dive.k * dive.k); }
   pull = Math.max(suck, inside && P < 1 ? smooth(P / .55) * smooth((1 - P) / .4) : 0) * calm;
 
   view.dist += (view.goal - view.dist) * Math.min(1, dt * 1.6);
@@ -930,7 +943,7 @@ function release() {
 function pointAt(e) { mouse.x = e.clientX; mouse.y = e.clientY; mouse.last = performance.now() / 1000; aim.x = e.clientX / W - .5; aim.y = e.clientY / H - .5; }
 addEventListener("pointerdown", e => {
   sound(); pointAt(e); activity();
-  if (e.button === 2 || e.target.closest("input, li, button:not(#core)")) return;
+  if (e.button === 2 || e.target.closest("input, li, button:not(#core), #vault")) return;
   drag = { x: e.clientX, y: e.clientY, yaw: aim.yaw, pitch: aim.pitch, T: Math.round(T), spin: spinOff, moved: false, axis: "" };
   if (e.target === core) press();
 });
@@ -948,7 +961,7 @@ addEventListener("pointerup", e => {
   if (drag && !drag.moved && inside) {
     const i = pick(e.clientX, e.clientY, last / 1000);
     if (zoom >= 0) zoom = -1;
-    else if (i >= 0 && Math.abs(P - 1 - i) < .25) { zoom = i; $("note").textContent = rooms[i].name + " · empty for now · uploads are next"; arrive(i + 1); }
+    else if (i >= 0 && Math.abs(P - 1 - i) < .25) { zoom = i; enterRoom(i); arrive(i + 1); }
     else if (i >= 0) go(i + 1);
     else if (P < .2) go(1);
   }
@@ -957,12 +970,13 @@ addEventListener("pointerup", e => {
 addEventListener("pointercancel", () => { drag = null; release(); });
 addEventListener("contextmenu", e => { e.preventDefault(); if (zoom >= 0) zoom = -1; else if (inside) go(Math.round(T) - 1); });
 addEventListener("wheel", e => {
-  e.preventDefault(); activity(); if (!inside) return;
+  e.preventDefault(); activity(); if (!inside || vaultOpen()) return;
   if (zoom >= 0) { zoom = -1; lastInput = performance.now(); anchor = Math.round(T); return; }
   nudge(clamp(e.deltaY * (e.deltaMode ? 33 : 1), -110, 110) * .0028);
 }, { passive: false });
 addEventListener("keydown", e => {
   activity();
+  if (vaultOpen()) { if (e.key === "Escape") closeVault(); return; }
   if (e.key === "Escape") { if (zoom >= 0) zoom = -1; else leave(); return; }
   if (inside && ["ArrowDown", "PageDown", "ArrowRight"].includes(e.key)) go(Math.round(T) + 1);
   if (inside && ["ArrowUp", "PageUp", "ArrowLeft"].includes(e.key)) go(Math.round(T) - 1);
@@ -995,9 +1009,9 @@ gate.addEventListener("submit", async e => {
   catch { out = { status: 0, code: "" }; }
   raining = false; keyBox.value = "";
   if (out.data) return enter(out.name, out.data.access_token);
-  if (out.code === "invalid_credentials") { reject(); if (fails < 3) msg.textContent += " · invalid_credentials"; return; }
-  msg.textContent = out.code === "key_format" ? "key must look like name-secretwords"
-    : out.status === 429 ? "too many signals. wait a while" : `signal lost · ${out.status} ${out.code}`;
+  msg.textContent = "";
+  if (out.code === "invalid_credentials") return reject();
+  refuse(keyBox, out.code === "key_format" ? "use name-secretwords" : out.status === 429 ? "too many tries · wait" : out.status ? "sign-in failed" : "no connection");
   busy = false;
 });
 function reject() {
@@ -1006,7 +1020,7 @@ function reject() {
   if (fails >= 3) return seal(Date.now() + 60000);
   if (fails === 2) { view.red = 1; document.body.classList.add("alarm"); gate.classList.add("push");
     setTimeout(() => { view.red = 0; document.body.classList.remove("alarm"); gate.classList.remove("push"); }, 1600); }
-  msg.textContent = fails === 1 ? "signal rejected" : "the horizon is watching";
+  refuse(keyBox, fails === 1 ? "wrong passkey" : "wrong · one try left");
   busy = false;
 }
 /* the 60s seal is for style; Supabase's own limits are the real protection */
@@ -1023,24 +1037,108 @@ function seal(until) {
   tick();
 }
 
+/* ---------- black box ----------
+   The vault passkey is never stored. It becomes an AES-GCM key (PBKDF2); only a random salt and an
+   encrypted test value are saved. Encrypt future files with vaultKey and a fresh random iv each. */
+let vaultKey = null, vaultMeta = null, vaultBusy = false, dive = null;
+const CHECK = "GOzT BLACK BOX", ROUNDS = 600000;
+const b64 = a => btoa(String.fromCharCode(...new Uint8Array(a))), raw = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const vaultOpen = () => !$("vault").classList.contains("off");
+const account = body => fetch(SUPABASE_URL + "/auth/v1/user", { method: body ? "PUT" : "GET",
+  headers: { apikey: SUPABASE_KEY, Authorization: "Bearer " + token, "Content-Type": "application/json" }, body: body && JSON.stringify(body) })
+  .then(r => { if (!r.ok) throw r.status; return r.json(); });
+/* protected table (see vault.sql): the account can read its row and create it once, never change it */
+const table = row => fetch(SUPABASE_URL + "/rest/v1/vault" + (row ? "" : "?select=v,iter,salt,iv,test"), { method: row ? "POST" : "GET",
+  headers: { apikey: SUPABASE_KEY, Authorization: "Bearer " + token, "Content-Type": "application/json" }, body: row && JSON.stringify(row) })
+  .then(r => { if (!r.ok) throw r.status; return row ? null : r.json(); });
+const toRow = m => ({ v: m.v, iter: m.iter, salt: m.salt, iv: m.iv, test: m.check });
+let legacy = false;                                // check data still in the account profile
+async function loadVault() {
+  const [row] = await table();                     // any failure throws, so it never looks like "no vault yet"
+  const old = (await account()).user_metadata?.vault || null;
+  legacy = !!old;
+  return row ? { v: row.v, iter: row.iter, salt: row.salt, iv: row.iv, check: row.test } : old;
+}
+async function moveVault(meta) {                   // copy unchanged, confirm, only then remove the old copy
+  let [row] = await table();
+  if (!row) { await table(toRow(meta)); [row] = await table(); }
+  if (row && Object.entries(toRow(meta)).every(([k, v]) => row[k] === v)) await account({ data: { vault: null } });
+}
+async function derive(pass, salt, iterations) {
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pass.normalize()), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt, iterations }, base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+}
+function refuse(box, reason) { box.value = ""; box.placeholder = reason; box.classList.add("refused"); }
+function calmBox(box) { box.placeholder = box.dataset.hint; box.classList.remove("refused"); }
+document.querySelectorAll("input").forEach(box => { box.dataset.hint = box.placeholder; box.addEventListener("input", () => calmBox(box)); });
+function granted() { const g = $("granted"); g.classList.remove("show"); void g.offsetWidth; g.classList.add("show"); }
+function closeVault() { $("vault").classList.add("off"); ["vkey", "vkey2"].forEach(id => { $(id).value = ""; calmBox($(id)); }); }
+const openNote = () => $("note").textContent = "BLACK BOX · open · empty for now · uploads are next";
+async function enterRoom(i) {
+  const room = rooms[i].name, note = $("note"), mine = run;
+  if (room !== "BLACK BOX") return note.textContent = room + " · empty for now · uploads are next";
+  if (rooms.length !== ROOMS.length) return note.textContent = "private vault · locked · owner only";
+  if (vaultKey) return openNote();
+  note.textContent = "private vault · checking";
+  try { vaultMeta = await loadVault(); }
+  catch (e) { return note.textContent = e === 401 ? "session ended · lock and sign in again" : typeof e === "number" ? "vault storage is not ready" : "no connection"; }
+  if (mine !== run || zoom !== i) return;
+  note.textContent = "private vault";
+  $("vsub").textContent = vaultMeta ? "enter the vault passkey" : "create a passkey. if you forget it, it cannot be recovered, and files locked with it are lost";
+  $("vkey2").hidden = !!vaultMeta; $("vault").classList.remove("off"); $("vkey").focus();
+}
+$("vclose").onclick = closeVault;
+$("vform").addEventListener("submit", async e => {
+  e.preventDefault(); activity();
+  const box = $("vkey"), again = $("vkey2"), pass = box.value, mine = run;
+  if (vaultBusy || !pass) return;
+  if (!vaultMeta && pass.length < 12) return refuse(box, "use 12 characters or more");
+  if (!vaultMeta && again.value !== pass) return refuse(again, "passkeys do not match");
+  vaultBusy = true; $("vsub").textContent = "reading signal";
+  try {
+    const salt = vaultMeta ? raw(vaultMeta.salt) : crypto.getRandomValues(new Uint8Array(16));
+    const key = await derive(pass, salt, vaultMeta?.iter || ROUNDS);
+    if (vaultMeta) {
+      const text = await crypto.subtle.decrypt({ name: "AES-GCM", iv: raw(vaultMeta.iv) }, key, raw(vaultMeta.check));
+      if (new TextDecoder().decode(text) !== CHECK) throw new Error("check");
+    } else {
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const check = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(CHECK));
+      if (mine !== run) return;
+      await table(toRow({ v: 1, iter: ROUNDS, salt: b64(salt), iv: b64(iv), check: b64(check) }));
+    }
+    if (mine !== run || !vaultOpen()) return;
+    vaultKey = key; closeVault(); granted(); openNote();
+    if (legacy && vaultMeta) moveVault(vaultMeta).catch(() => {});   // retried at the next unlock if it fails
+  } catch (err) {
+    refuse(box, err?.name === "OperationError" ? "wrong passkey" : err === 401 ? "session ended" : "could not open · try again");
+    $("vsub").textContent = vaultMeta ? "enter the vault passkey" : "a forgotten passkey cannot be recovered";
+  } finally { vaultBusy = false; }
+});
+
 /* ---------- welcome ---------- */
 let run = 0, idle;
 async function enter(name, access) {
-  token = access; fails = 0; const mine = ++run;
+  token = access; fails = 0; calmBox(keyBox); const mine = ++run;
   msg.textContent = ""; gate.classList.add("off"); hint.classList.add("off"); core.classList.add("off");
-  setRooms(name); view.goal = 7; aim.pitch = .08; portal(); suckGoal = .85;
-  await wait(2300); if (mine !== run) return;
-  suckGoal = 0; view.goal = 19; aim.pitch = .2; aim.yaw += 1.1;
+  setRooms(name); portal(); granted();
+  await wait(700); if (mine !== run) return;
+  dive = { from: view.dist, k: 0 }; suckGoal = 1;
+  await wait(1700); if (mine !== run) return;
+  $("veil").classList.add("on");
+  await wait(600); if (mine !== run) return;
+  dive = null; suck = suckGoal = 0; view.dist = 25; view.goal = 19; aim.pitch = .2;   // moved while the screen is dark
   P = T = vel = anchor = 0; inside = true; $("lock").classList.remove("off"); activity();
+  $("veil").classList.remove("on");
   $("cue").textContent = laptop ? "scroll to fall in" : "swipe up to fall in";
-  $("welcome").innerHTML = `<small>Welcome back</small><b>${name === "gozt" ? "GOzT" : name[0].toUpperCase() + name.slice(1)}</b>`;
+  $("welcome").innerHTML = `<small>${name === "gozt" ? "Welcome back" : "Welcome"}</small><b>${name === "gozt" ? "GOzT" : name[0].toUpperCase() + name.slice(1)}</b>`;
   $("welcome").classList.add("show");
 }
 function leave() {
   if (token) fetch(SUPABASE_URL + "/auth/v1/logout?scope=local", { method: "POST",
     headers: { apikey: SUPABASE_KEY, Authorization: "Bearer " + token } }).catch(() => {});
   if (inside) flash = 1;
-  token = null; run++; suckGoal = 0; fall = null; $("welcome").classList.remove("show"); busy = false; inside = false; zoom = -1; zoomK = 0; clearTimeout(idle);
+  token = null; run++; vaultKey = null; closeVault(); dive = null; $("veil").classList.remove("on"); suckGoal = 0; fall = null; $("welcome").classList.remove("show"); busy = false; inside = false; zoom = -1; zoomK = 0; clearTimeout(idle);
   P = T = vel = anchor = 0; view.goal = 15; aim.yaw = 0; aim.pitch = .16; keyBox.value = "";
   gate.classList.add("off"); $("lock").classList.add("off"); core.classList.remove("off"); hint.classList.remove("off");
 }
